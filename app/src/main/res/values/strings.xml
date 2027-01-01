@@ -1,4 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MochiTs</string>
+
+    <!-- Home -->
+    <string name="home_subtitle">Editor teks &amp; gambar</string>
+    <string name="home_selected_count">%1$d dipilih</string>
+    <string name="home_cancel_selection">Batal memilih</string>
+    <string name="home_delete_selected_desc">Hapus item terpilih</string>
+    <string name="home_menu_more_desc">Menu lainnya</string>
+    <string name="home_menu_import_zip">Impor ZIP</string>
+    <string name="home_menu_manage_folders">Kelola folder</string>
+    <string name="home_menu_settings">Pengaturan</string>
+    <string name="home_create_project">Buat Proyek Baru</string>
+    <string name="home_open_project">Buka Proyek</string>
+    <string name="home_import_image">Impor Gambar</string>
+    <string name="home_recent_projects">Proyek Terbaru</string>
+    <string name="home_view_all_projects">Lihat semua</string>
+    <string name="home_empty_title">Belum ada proyek</string>
+    <string name="home_empty_subtitle">Ketuk Buat Proyek Baru untuk mulai membuat komik.</string>
+    <string name="home_loading_import">Memuat dan mengimpor gambar...</string>
+    <string name="home_bundle_imported">Bundel diimpor.</string>
+    <string name="home_bundle_import_failed">Gagal mengimpor bundel.</string>
+    <string name="home_images_import_failed">Gagal mengimpor gambar.</string>
+    <string name="home_images_imported">%1$d proyek diimpor</string>
+    <string name="home_images_imported_to_folder">%1$d proyek diimpor ke folder \"%2$s\"</string>
+    <string name="home_images_failed_count">%1$d gambar gagal.</string>
+    <string name="home_zip_import_failed">Gagal mengimpor ZIP.</string>
+    <string name="home_zip_import_empty">Tidak ada gambar/.mts yang bisa diimpor.</string>
+    <string name="home_zip_imported">ZIP diimpor: %1$d gambar, %2$d proyek.</string>
+    <string name="home_zip_entries_failed">%1$d entri gagal.</string>
+    <string name="home_items_deleted">%1$d item dihapus.</string>
+    <string name="home_bulk_delete_title">Hapus item terpilih</string>
+    <string name="home_bulk_delete_projects_and_folders">Hapus %1$d proyek dan %2$d folder? Proyek di dalam folder yang dihapus tidak ikut terhapus.</string>
+    <string name="home_bulk_delete_folders">Hapus %1$d folder? Proyek di dalamnya tidak ikut terhapus.</string>
+    <string name="home_bulk_delete_projects">Hapus %1$d proyek? Tindakan ini tidak bisa dibatalkan.</string>
+    <string name="home_zip_confirm_title">Impor ZIP</string>
+    <string name="home_zip_confirm_message">Impor \"%1$s\"?\n\nGambar di root ZIP menjadi folder bernama ZIP; subfolder menjadi folder sendiri. File .mts di dalamnya ikut diimpor sebagai proyek.</string>
+    <string name="home_zip_confirm_action">Impor</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_all">Semua</string>
+    <string name="action_delete">Hapus</string>
+
+    <!-- Create project dialog -->
+    <string name="create_project_title">Buat Proyek Baru</string>
+    <string name="create_project_default_title">Proyek Baru</string>
+    <string name="create_project_untitled">Proyek Tanpa Nama</string>
+    <string name="create_project_name_label">Nama proyek</string>
+    <string name="create_project_width_label">Lebar (px)</string>
+    <string name="create_project_height_label">Tinggi (px)</string>
+    <string name="create_project_canvas_ratio">Rasio kanvas</string>
+    <string name="create_project_transparent_canvas">Kanvas transparan</string>
+    <string name="create_project_background_color">Warna latar kanvas</string>
+    <string name="create_project_hex_label">Kode hex</string>
+    <string name="create_project_hex_placeholder">Mis. 3D8BFF</string>
+    <string name="create_project_hex_error">Format hex tidak valid.</string>
+    <string name="create_project_hue">Hue (rona)</string>
+    <string name="create_project_saturation">Saturasi</string>
+    <string name="create_project_brightness">Kecerahan</string>
+    <string name="create_project_quick_palette">Palet cepat</string>
+    <string name="create_project_select_color">Pilih warna</string>
+    <string name="create_project_confirm">Buat Proyek</string>
 </resources>

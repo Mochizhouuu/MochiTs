@@ -1,0 +1,60 @@
+# DESIGN.md
+
+Project design record. Read before any UI work, update after design decisions.
+
+## Brief
+
+- App and audience: MochiTs, editor teks & gambar komik untuk pengguna Android ponsel; dibuat untuk mengedit komik langsung di layar sentuh.
+- Mood (3 words): bersih, tenang, fungsional.
+- Modes: light / dark / both (mengikuti sistem atau pilihan di Pengaturan).
+- Dynamic color: no (palet biru/putih merek dipertahankan).
+- Must keep: palet biru/putih MochiTs (`#0A6EF0` light, `#A9C7FF` dark), font default Material untuk layar shell; `bebas_neue.ttf` hanya untuk editor (di luar cakupan perubahan HomeScreen).
+
+## Color
+
+- Harmony: analogous blue dengan netral putih/biru muda, karena identitas merek adalah biru + putih dan layar shell harus netral agar karya komik tetap menonjol.
+- Dominant (about 60%): `BlueBackground #F7F9FF` (light) / `BlueDarkBackground #0F141D` (dark)
+- Supporting (about 30%): `BlueSurfaceVariant #EEF2F9`, `BlueSurfaceContainer #F1F5FC`, `BlueSecondary #3F6EA8` (light) / `BlueDarkSurfaceVariant #263243`, `BlueDarkSecondary #B4C7E7` (dark)
+- Accent (about 10%): `BluePrimary #0A6EF0` (light) / `BlueDarkPrimary #A9C7FF` (dark)
+- Semantic: error `#BA1A1A` (light) / `#FFB4AB` (dark); warning/success belum didefinisikan, jangan karang warna baru.
+- Contrast verified with `scripts/contrast.py`: partial, 2026-12-31. Lulus: `onPrimary/primary` 4.67:1, `onSurface/background` 16.85:1, `onSurfaceVariant/background` 7.42:1, `onPrimaryContainer/primaryContainer` 11.31:1, seluruh pasangan dark scheme. Belum lulus: `primary` di atas `surface` 4.43:1 (di bawah AA 4.5:1 untuk teks normal) dan `primary/primaryContainer` 3.74:1; pakai `onSurface` untuk teks kecil dan `onPrimaryContainer` di dalam `primaryContainer` sampai palet diubah.
+
+## Typography
+
+- Heading: Material 3 default (Roboto di Android), weights: SemiBold/Bold.
+- Body: Material 3 default (Roboto di Android), weights: Regular/Medium.
+- Source: sistem; `res/font/bebas_neue.ttf` khusus editor (tidak dipakai di HomeScreen).
+- Aturan: selalu `MaterialTheme.typography.*`; tidak ada `fontSize`/`letterSpacing` ad hoc di layar.
+
+## Shape and spacing
+
+- Radius scale: `MaterialTheme.shapes` 4 / 8 / 12 / 16 / 28 dp (extraSmall/small/medium/large/extraLarge). Tombol & field = medium (12dp), kartu & dialog = large (16dp) atau extraLarge (28dp) untuk AlertDialog default. Tidak ada `RoundedCornerShape` acak di HomeScreen/dialog baru.
+- Spacing grid: 4 / 8 dp tokens di `ui/theme/Spacing.kt` (`Spacing.xxs=2, xs=4, sm=8, md=12, lg=16, xl=24, xxl=32`).
+- Dimensi komponen di `ui/theme/Spacing.kt` (`Dimens.touchTarget=48dp`, `buttonMinHeight=56dp`, `homeCard=144dp`, `emptyStateMinHeight=160dp`, `colorPreview=40dp`, `swatchVisual=36dp`, `sliderTrackHeight=26dp`).
+- Screen padding: 16 dp; touch target: minimal 48 dp; kartu Home 144 dp persegi (rasio 1:1) agar seragam di grid 8 dp.
+
+## Icons
+
+- Family and style: Material Icons filled/extended 24dp, ikon kecil 16-20dp; tanpa emoji/pictograph.
+- Custom icons live in: tidak ada ikon kustom baru.
+
+## Components
+
+- Shared: `Scaffold`, `TopAppBar`, `Button` (satu aksi utama), `OutlinedButton` (aksi sekunder), `TextButton`, `OutlinedTextField`, `FilterChip`, `AlertDialog`, `Card`.
+- Home bottom bar: satu tombol utama `Buat Proyek Baru` (filled, tinggi minimum 56dp) di bawah, satu baris dua tombol sekunder `Buka Proyek` dan `Impor Gambar` (outlined, minimum 48dp).
+- CreateProjectDialog: `AlertDialog` dengan kolom `verticalScroll` + `imePadding`; preset rasio 2x2 chip; grid palet 4 kolom dengan sel sentuh minimal 48dp; satu tombol konfirmasi `Buat Proyek` + `Batal`.
+- Navigation: callback `onOpenEditor`, `onOpenProjects`, `onOpenFolder`, `onOpenSettings` tidak diubah.
+
+## Decisions log
+
+- 2026-12-31: Audit UI/UX selesai; laporan di `/public/LAPORAN-AUDIT-UIUX-MOCHITS.md`. FIX dibatasi ke HomeScreen dan CreateProjectDialog; EditorScreen tidak disentuh.
+- 2026-12-31: One primary action di Home: `Buat Proyek Baru`; `Buka Proyek` dan `Impor Gambar` diturunkan menjadi outlined buttons sejajar. Semua label UI bahasa Indonesia sentence case lewat `strings.xml`.
+- 2026-12-31: CreateProjectDialog dibuat scrollable; rasio kanvas 2x2 agar tidak terpotong di 360dp dan 1.3x font; palet cepat memakai `ColorUtils.defaultPresetColors` yang sudah ada (konsisten dengan editor) dalam grid 4 kolom dengan target 48dp.
+- 2026-12-31: Token spacing/dimensi baru di `ui/theme/Spacing.kt`; `Theme.kt` tidak diubah agar layar lain tidak terdampak.
+- 2026-12-31: Empty state Home memakai tinggi minimum (bukan tinggi tetap) dan teks Indonesia.
+
+## Known gaps
+
+- Layar lain (EditorScreen, SettingsScreen, ProjectBrowserScreen) masih menyimpan temuan audit: hardcoded strings/colors, small touch targets, emoji/pictograph, dsb. — di luar cakupan task ini.
+- Kontras `primary` di atas `surface` (4.43:1) belum diperbaiki di `Theme.kt`; untuk sementara teks kecil memakai `onSurface`.
+- Tampilan runtime belum diverifikasi (tidak ada emulator/screenshot); build & test hanya lewat GitHub Actions.

@@ -16,10 +16,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,13 +40,22 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.mochits.app.R
 import com.mochits.app.project.ProjectEntity
 import com.mochits.app.project.ProjectFolderEntity
+import com.mochits.app.ui.color.ColorUtils
+import com.mochits.app.ui.theme.Dimens
+import com.mochits.app.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -109,10 +121,10 @@ fun HomeScreen(
                 prefs.edit().remove("pending_bundle_path").apply()
                 val id = viewModel.importBundleFile(java.io.File(path))
                 if (id != null) {
-                    android.widget.Toast.makeText(context, "Bundel diimpor.", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, context.getString(R.string.home_bundle_imported), android.widget.Toast.LENGTH_SHORT).show()
                     onOpenEditor(id)
                 } else {
-                    android.widget.Toast.makeText(context, "Gagal mengimpor bundel.", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, context.getString(R.string.home_bundle_import_failed), android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
             val zipPath = prefs.getString("pending_zip_path", null)
@@ -145,10 +157,10 @@ fun HomeScreen(
                 try {
                     val newId = viewModel.importBundleFrom(uri)
                     if (newId != null) {
-                        toast("Bundel diimpor.")
+                        toast(context.getString(R.string.home_bundle_imported))
                         onOpenEditor(newId)
                     } else {
-                        toast("Gagal mengimpor bundel.")
+                        toast(context.getString(R.string.home_bundle_import_failed))
                     }
                 } finally {
                     viewModel.isLoading.value = false
@@ -168,15 +180,20 @@ fun HomeScreen(
                     autoFolderName = "Impor ${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.getDefault()).format(Date())}"
                 )
                 if (result == null || result.projectIds.isEmpty()) {
-                    toast("Gagal mengimpor gambar.")
+                    toast(context.getString(R.string.home_images_import_failed))
                 } else if (uris.size == 1 && result.folderId == null) {
                     onOpenEditor(result.projectIds.first())
                 } else {
-                    toast(
-                        "${result.projectIds.size} proyek diimpor" +
-                            (result.folderName?.let { " ke folder \"$it\"" } ?: "")
-                    )
-                    if (result.failed > 0) toast("${result.failed} gambar gagal.")
+                    val folderName = result.folderName
+                    val message = if (folderName != null) {
+                        context.getString(R.string.home_images_imported_to_folder, result.projectIds.size, folderName)
+                    } else {
+                        context.getString(R.string.home_images_imported, result.projectIds.size)
+                    }
+                    toast(message)
+                    if (result.failed > 0) {
+                        toast(context.getString(R.string.home_images_failed_count, result.failed))
+                    }
                 }
             } catch (e: Exception) {
                 Logger.e("Error: ${e.message}", e)
@@ -203,11 +220,13 @@ fun HomeScreen(
                 try {
                     val result = viewModel.importZip(uri)
                     when {
-                        result == null -> toast("Gagal mengimpor ZIP.")
-                        result.total == 0 -> toast("Tidak ada gambar/.mts yang bisa diimpor.")
+                        result == null -> toast(context.getString(R.string.home_zip_import_failed))
+                        result.total == 0 -> toast(context.getString(R.string.home_zip_import_empty))
                         else -> {
-                            toast("ZIP diimpor: ${result.projects} gambar, ${result.bundles} proyek.")
-                            if (result.failed > 0) toast("${result.failed} entri gagal.")
+                            toast(context.getString(R.string.home_zip_imported, result.projects, result.bundles))
+                            if (result.failed > 0) {
+                                toast(context.getString(R.string.home_zip_entries_failed, result.failed))
+                            }
                         }
                     }
                 } finally {
@@ -223,7 +242,7 @@ fun HomeScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            text = "$selectedCount dipilih",
+                            text = stringResource(R.string.home_selected_count, selectedCount),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                         )
                     },
@@ -231,7 +250,7 @@ fun HomeScreen(
                         IconButton(onClick = { leaveSelection() }) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "Batal memilih"
+                                contentDescription = stringResource(R.string.home_cancel_selection)
                             )
                         }
                     },
@@ -247,7 +266,11 @@ fun HomeScreen(
                                 }
                             }
                         ) {
-                            Text(if (allVisibleSelected) "Batal" else "Semua")
+                            Text(
+                                stringResource(
+                                    if (allVisibleSelected) R.string.action_cancel else R.string.action_all
+                                )
+                            )
                         }
                         IconButton(
                             enabled = selectedCount > 0,
@@ -255,7 +278,7 @@ fun HomeScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "Hapus item terpilih",
+                                contentDescription = stringResource(R.string.home_delete_selected_desc),
                                 tint = if (selectedCount == 0) {
                                     MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                                 } else {
@@ -273,15 +296,14 @@ fun HomeScreen(
                     title = {
                         Column {
                             Text(
-                                text = "MochiTs",
-                                style = MaterialTheme.typography.headlineMedium.copy(
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.8).sp,
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             )
                             Text(
-                                text = "Editor teks & gambar",
+                                text = stringResource(R.string.home_subtitle),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -292,7 +314,7 @@ fun HomeScreen(
                             IconButton(onClick = { showHomeMenu = true }) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "Menu lainnya",
+                                    contentDescription = stringResource(R.string.home_menu_more_desc),
                                     tint = MaterialTheme.colorScheme.onSurface
                                 )
                             }
@@ -301,7 +323,7 @@ fun HomeScreen(
                                 onDismissRequest = { showHomeMenu = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("Impor ZIP") },
+                                    text = { Text(stringResource(R.string.home_menu_import_zip)) },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.Download,
@@ -320,7 +342,7 @@ fun HomeScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Kelola folder") },
+                                    text = { Text(stringResource(R.string.home_menu_manage_folders)) },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.FolderOpen,
@@ -334,7 +356,7 @@ fun HomeScreen(
                                 )
                                 HorizontalDivider()
                                 DropdownMenuItem(
-                                    text = { Text("Pengaturan") },
+                                    text = { Text(stringResource(R.string.home_menu_settings)) },
                                     leadingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.Settings,
@@ -361,87 +383,82 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.background)
-                        .padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .navigationBarsPadding()
+                        .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
-                    FilledTonalButton(
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                bundleImportLauncher.launch(
+                                    arrayOf(
+                                        "application/zip",
+                                        "application/x-zip-compressed",
+                                        "application/octet-stream"
+                                    )
+                                )
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = Dimens.touchTarget),
+                            shape = MaterialTheme.shapes.medium,
+                            contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.home_open_project),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                try {
+                                    galleryPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                } catch (_: Exception) {
+                                    fallbackContentLauncher.launch(arrayOf("image/*"))
+                                }
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = Dimens.touchTarget),
+                            shape = MaterialTheme.shapes.medium,
+                            contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.home_import_image),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Button(
                         onClick = { showCreateDialog = true },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(56.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        )
+                            .heightIn(min = Dimens.buttonMinHeight),
+                        shape = MaterialTheme.shapes.medium
                     ) {
-                        Text(
-                            text = "NEW PROJECT",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.2.sp
-                            )
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(Dimens.iconMedium)
                         )
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            bundleImportLauncher.launch(
-                                arrayOf(
-                                    "application/zip",
-                                    "application/x-zip-compressed",
-                                    "application/octet-stream"
-                                )
-                            )
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    ) {
+                        Spacer(modifier = Modifier.width(Spacing.sm))
                         Text(
-                            text = "OPEN PROJECT",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.2.sp
-                            )
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            try {
-                                galleryPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            } catch (e: Exception) {
-                                fallbackContentLauncher.launch(arrayOf("image/*"))
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp, pressedElevation = 8.dp)
-                    ) {
-                        Text(
-                            text = "IMPORT IMAGE",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.2.sp
-                            )
+                            text = stringResource(R.string.home_create_project),
+                            style = MaterialTheme.typography.titleMedium
                         )
                     }
                 }
             }
         },
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -451,45 +468,49 @@ fun HomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = Spacing.lg)
             ) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(Spacing.sm))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Recent Projects",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        text = stringResource(R.string.home_recent_projects),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    IconButton(onClick = onOpenProjects) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = "Lihat semua proyek",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
+                    TextButton(onClick = onOpenProjects) {
+                        Text(stringResource(R.string.home_view_all_projects))
                     }
                 }
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(Spacing.xs))
 
                 if (folderSummaries.isEmpty() && recentProjects.isEmpty()) {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(150.dp),
-                        shape = RoundedCornerShape(16.dp),
+                            .heightIn(min = Dimens.emptyStateMinHeight),
+                        shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = Dimens.emptyStateMinHeight)
+                                .padding(horizontal = Spacing.lg),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.Start
                         ) {
                             Text(
-                                text = "Belum Ada Proyek",
+                                text = stringResource(R.string.home_empty_title),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(modifier = Modifier.height(Spacing.xs))
+                            Text(
+                                text = stringResource(R.string.home_empty_subtitle),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -497,15 +518,17 @@ fun HomeScreen(
                     }
                 } else {
                     LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(end = 8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                        contentPadding = PaddingValues(
+                            top = Spacing.xs,
+                            bottom = Spacing.xs,
+                            end = Spacing.sm
+                        )
                     ) {
                         items(folderSummaries, key = { "folder:${it.folder.id}" }) { summary ->
                             FolderCard(
                                 summary = summary,
-                                modifier = Modifier
-                                    .width(120.dp)
-                                    .height(120.dp),
+                                modifier = Modifier.size(Dimens.homeCard),
                                 selected = summary.folder.id in selectedFolderIds,
                                 selectionMode = selectionMode,
                                 onClick = {
@@ -543,32 +566,33 @@ fun HomeScreen(
                         }
                     }
                 }
-                Spacer(modifier = Modifier.weight(1f))
             }
 
             if (isLoading) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.5f))
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f))
                         .clickable(enabled = false) {},
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.padding(horizontal = Spacing.lg),
+                        shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surface,
                         tonalElevation = 6.dp
                     ) {
                         Row(
-                            modifier = Modifier.padding(24.dp),
+                            modifier = Modifier.padding(Spacing.xl),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.lg)
                         ) {
                             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                             Text(
-                                text = "Memuat & Mengimpor Gambar...",
+                                text = stringResource(R.string.home_loading_import),
                                 style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
                         }
                     }
@@ -607,18 +631,25 @@ fun HomeScreen(
     if (showBulkDelete && selectedCount > 0) {
         AlertDialog(
             onDismissRequest = { showBulkDelete = false },
-            title = { Text("Hapus item terpilih") },
+            title = { Text(stringResource(R.string.home_bulk_delete_title)) },
             text = {
                 val projectCount = selectedProjectIds.size
                 val folderCount = selectedFolderIds.size
                 Text(
                     when {
-                        projectCount > 0 && folderCount > 0 ->
-                            "Hapus $projectCount proyek dan $folderCount folder? Proyek di dalam folder yang dihapus tidak ikut terhapus."
-                        folderCount > 0 ->
-                            "Hapus $folderCount folder? Proyek di dalamnya tidak ikut terhapus."
-                        else ->
-                            "Hapus $projectCount proyek? Tindakan ini tidak bisa dibatalkan."
+                        projectCount > 0 && folderCount > 0 -> stringResource(
+                            R.string.home_bulk_delete_projects_and_folders,
+                            projectCount,
+                            folderCount
+                        )
+                        folderCount > 0 -> stringResource(
+                            R.string.home_bulk_delete_folders,
+                            folderCount
+                        )
+                        else -> stringResource(
+                            R.string.home_bulk_delete_projects,
+                            projectCount
+                        )
                     }
                 )
             },
@@ -629,21 +660,22 @@ fun HomeScreen(
                         val folderIds = selectedFolderIds
                         viewModel.deleteProjects(projectIds)
                         viewModel.deleteFolders(folderIds)
-                        toast("${projectIds.size + folderIds.size} item dihapus.")
+                        toast(context.getString(R.string.home_items_deleted, projectIds.size + folderIds.size))
                         showBulkDelete = false
                         leaveSelection()
                     },
+                    shape = MaterialTheme.shapes.medium,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {
-                    Text("Hapus")
+                    Text(stringResource(R.string.action_delete))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showBulkDelete = false }) {
-                    Text("Batal")
+                    Text(stringResource(R.string.action_cancel))
                 }
             },
-            shape = RoundedCornerShape(20.dp)
+            shape = MaterialTheme.shapes.extraLarge
         )
     }
 
@@ -664,13 +696,9 @@ fun HomeScreen(
                 try { file.delete() } catch (_: Exception) {}
                 pendingZip = null
             },
-            title = { Text("Impor ZIP", style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)) },
+            title = { Text(stringResource(R.string.home_zip_confirm_title)) },
             text = {
-                Text(
-                    "Impor \"$name\"?\n\n" +
-                        "Gambar di root ZIP menjadi folder bernama ZIP; subfolder menjadi folder sendiri. " +
-                        "File .mts di dalamnya ikut diimpor sebagai proyek."
-                )
+                Text(stringResource(R.string.home_zip_confirm_message, name))
             },
             confirmButton = {
                 Button(
@@ -681,20 +709,23 @@ fun HomeScreen(
                             try {
                                 val result = viewModel.importZip(Uri.fromFile(file), name)
                                 when {
-                                    result == null -> toast("Gagal mengimpor ZIP.")
-                                    result.total == 0 -> toast("Tidak ada gambar/.mts yang bisa diimpor.")
+                                    result == null -> toast(context.getString(R.string.home_zip_import_failed))
+                                    result.total == 0 -> toast(context.getString(R.string.home_zip_import_empty))
                                     else -> {
-                                        toast("ZIP diimpor: ${result.projects} gambar, ${result.bundles} proyek.")
-                                        if (result.failed > 0) toast("${result.failed} entri gagal.")
+                                        toast(context.getString(R.string.home_zip_imported, result.projects, result.bundles))
+                                        if (result.failed > 0) {
+                                            toast(context.getString(R.string.home_zip_entries_failed, result.failed))
+                                        }
                                     }
                                 }
                             } finally {
                                 viewModel.isLoading.value = false
                             }
                         }
-                    }
+                    },
+                    shape = MaterialTheme.shapes.medium
                 ) {
-                    Text("Impor")
+                    Text(stringResource(R.string.home_zip_confirm_action))
                 }
             },
             dismissButton = {
@@ -702,10 +733,10 @@ fun HomeScreen(
                     try { file.delete() } catch (_: Exception) {}
                     pendingZip = null
                 }) {
-                    Text("Batal")
+                    Text(stringResource(R.string.action_cancel))
                 }
             },
-            shape = RoundedCornerShape(20.dp)
+            shape = MaterialTheme.shapes.extraLarge
         )
     }
 }
@@ -719,13 +750,13 @@ fun RecentProjectCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = MaterialTheme.shapes.large
+    val scrim = MaterialTheme.colorScheme.scrim
     Card(
         modifier = Modifier
-            .width(120.dp)
-            .height(120.dp)
+            .size(Dimens.homeCard)
             .then(
-                if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                if (selected) Modifier.border(Dimens.swatchSelectedBorder, MaterialTheme.colorScheme.primary, shape)
                 else Modifier
             )
             .combinedClickable(
@@ -745,7 +776,7 @@ fun RecentProjectCard(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(Color.Black.copy(alpha = 0.28f))
+                        .background(scrim.copy(alpha = 0.28f))
                 )
             }
             Box(
@@ -754,14 +785,20 @@ fun RecentProjectCard(
                     .align(Alignment.BottomCenter)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
+                            listOf(Color.Transparent, scrim.copy(alpha = 0.82f))
                         )
                     )
-                    .padding(start = 10.dp, end = 10.dp, top = 24.dp, bottom = 8.dp)
+                    .padding(
+                        start = Spacing.md,
+                        end = Spacing.md,
+                        top = Spacing.xl,
+                        bottom = Spacing.sm
+                    )
             ) {
                 Text(
                     text = project.title,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    // Always-light label over the dark photo scrim.
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -772,7 +809,7 @@ fun RecentProjectCard(
                     selected = selected,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(8.dp)
+                        .padding(Spacing.sm)
                 )
             }
         }
@@ -780,9 +817,9 @@ fun RecentProjectCard(
 }
 
 /**
- * Slider satu kanal HSV untuk picker New Project: track diganti gradien
- * penuh (mis. pelangi untuk Hue) sehingga hasil geseran terbaca langsung,
- * dengan label + nilai di atasnya.
+ * One HSV channel slider for the New Project picker: the track is a full
+ * gradient (for example the hue rainbow) so the result is readable while
+ * dragging, with the label and value above it.
  */
 @Composable
 private fun HsvSliderRow(
@@ -793,7 +830,7 @@ private fun HsvSliderRow(
     gradient: Brush,
     onValueChange: (Float) -> Unit
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xxs)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -813,27 +850,34 @@ private fun HsvSliderRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(26.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(gradient)
-                .border(
-                    1.dp,
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                    RoundedCornerShape(13.dp)
-                )
+                .heightIn(min = Dimens.touchTarget),
+            contentAlignment = Alignment.Center
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(Dimens.sliderTrackHeight)
+                    .clip(RoundedCornerShape(50))
+                    .background(gradient)
+                    .border(
+                        width = Dimens.swatchBorder,
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(50)
+                    )
+            )
             Slider(
                 value = value,
                 onValueChange = onValueChange,
                 valueRange = valueRange,
                 colors = SliderDefaults.colors(
+                    // White thumb stays visible on any gradient color.
                     thumbColor = Color.White,
                     activeTrackColor = Color.Transparent,
                     inactiveTrackColor = Color.Transparent,
                     disabledActiveTrackColor = Color.Transparent,
                     disabledInactiveTrackColor = Color.Transparent
                 ),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
@@ -844,21 +888,20 @@ fun CreateProjectDialog(
     onDismiss: () -> Unit,
     onCreate: (title: String, width: Int, height: Int, isTransparent: Boolean, backgroundColor: Int) -> Unit
 ) {
-    var title by remember { mutableStateOf("Proyek Baru") }
-    var widthText by remember { mutableStateOf("1080") }
-    var heightText by remember { mutableStateOf("1920") }
-    var isTransparent by remember { mutableStateOf(false) }
+    val defaultTitle = stringResource(R.string.create_project_default_title)
+    val untitledTitle = stringResource(R.string.create_project_untitled)
+    var title by rememberSaveable { mutableStateOf(defaultTitle) }
+    var widthText by rememberSaveable { mutableStateOf("1080") }
+    var heightText by rememberSaveable { mutableStateOf("1920") }
+    var isTransparent by rememberSaveable { mutableStateOf(false) }
 
-    // Picker HSV: Hue/Saturasi/Terang dengan slider bergradien. Warna
-    // turunan dari tiga state ini, jadi slider, hex, dan palet cepat
-    // selalu sinkron dua arah tanpa rumus ARGB manual.
-    var hsvH by remember { mutableFloatStateOf(0f) } // 0..360
-    var hsvS by remember { mutableFloatStateOf(0f) } // 0..1
-    var hsvV by remember { mutableFloatStateOf(1f) } // 0..1
-    var hexColorInput by remember { mutableStateOf("FFFFFF") }
+    // HSV picker state drives the sliders, hex field, and quick palette.
+    var hsvH by rememberSaveable { mutableStateOf(0f) } // 0..360
+    var hsvS by rememberSaveable { mutableStateOf(0f) } // 0..1
+    var hsvV by rememberSaveable { mutableStateOf(1f) } // 0..1
+    var hexColorInput by rememberSaveable { mutableStateOf("FFFFFF") }
 
-    val hsvBuffer = floatArrayOf(hsvH, hsvS, hsvV)
-    val selectedColor = Color(android.graphics.Color.HSVToColor(hsvBuffer))
+    val selectedColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hsvH, hsvS, hsvV)))
 
     fun syncHexFromHsv() {
         val argb = android.graphics.Color.HSVToColor(floatArrayOf(hsvH, hsvS, hsvV))
@@ -884,124 +927,140 @@ fun CreateProjectDialog(
         return null
     }
 
+    val alphaContent = if (isTransparent) 0.38f else 1f
+    val hexError = !isTransparent && parseHexColor(hexColorInput) == null
+    val ratioPresets = listOf(
+        "1:1" to (1920 to 1920),
+        "9:16" to (1080 to 1920),
+        "16:9" to (1920 to 1080),
+        "3:4" to (1440 to 1920)
+    )
+    val quickPalette = ColorUtils.defaultPresetColors
+    val selectColorLabel = stringResource(R.string.create_project_select_color)
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Buat Proyek Baru",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                text = stringResource(R.string.create_project_title),
+                style = MaterialTheme.typography.headlineSmall
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding(),
+                verticalArrangement = Arrangement.spacedBy(Spacing.md)
+            ) {
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Nama Proyek") },
+                    label = { Text(stringResource(R.string.create_project_name_label)) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = MaterialTheme.shapes.medium
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     OutlinedTextField(
                         value = widthText,
                         onValueChange = { widthText = it },
-                        label = { Text("Lebar (px)") },
+                        label = { Text(stringResource(R.string.create_project_width_label)) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = MaterialTheme.shapes.medium
                     )
                     OutlinedTextField(
                         value = heightText,
                         onValueChange = { heightText = it },
-                        label = { Text("Tinggi (px)") },
+                        label = { Text(stringResource(R.string.create_project_height_label)) },
                         singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = MaterialTheme.shapes.medium
                     )
                 }
 
-                // Preset rasio kanvas: sisi terpanjang selalu 1920 px,
-                // angka di kolom Lebar/Tinggi tetap bisa diubah manual.
-                val ratioPresets = listOf(
-                    "1:1" to (1920 to 1920),
-                    "9:16" to (1080 to 1920),
-                    "16:9" to (1920 to 1080),
-                    "3:4" to (1440 to 1920)
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     Text(
-                        text = "Rasio Kanvas:",
-                        style = MaterialTheme.typography.labelLarge
+                        text = stringResource(R.string.create_project_canvas_ratio),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        ratioPresets.forEach { (ratio, size) ->
-                            FilterChip(
-                                selected = widthText.toIntOrNull() == size.first &&
-                                    heightText.toIntOrNull() == size.second,
-                                onClick = {
-                                    widthText = size.first.toString()
-                                    heightText = size.second.toString()
-                                },
-                                label = { Text(ratio) },
-                                modifier = Modifier.weight(1f)
-                            )
+                    ratioPresets.chunked(2).forEach { rowPresets ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        ) {
+                            rowPresets.forEach { (ratio, size) ->
+                                FilterChip(
+                                    selected = widthText.toIntOrNull() == size.first &&
+                                        heightText.toIntOrNull() == size.second,
+                                    onClick = {
+                                        widthText = size.first.toString()
+                                        heightText = size.second.toString()
+                                    },
+                                    label = { Text(ratio) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
 
-                // Checkbox: Kanvas Transparan
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { isTransparent = !isTransparent }
-                        .padding(vertical = 4.dp)
+                        .heightIn(min = Dimens.touchTarget)
+                        .toggleable(
+                            value = isTransparent,
+                            role = Role.Checkbox,
+                            onValueChange = { isTransparent = it }
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Checkbox(
                         checked = isTransparent,
-                        onCheckedChange = { isTransparent = it }
+                        onCheckedChange = null
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(Spacing.sm))
                     Text(
-                        text = "Kanvas Transparan",
+                        text = stringResource(R.string.create_project_transparent_canvas),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
 
-                // Section: Color Selector (Disabled if isTransparent is true)
-                val alphaContent = if (isTransparent) 0.38f else 1.0f
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Warna Latar Belakang Kanvas:",
+                        text = stringResource(R.string.create_project_background_color),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = alphaContent)
                     )
 
-
-                    // Custom Hex Color Input with live preview
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .size(Dimens.colorPreview)
+                                .clip(MaterialTheme.shapes.small)
                                 .background(
-                                    if (isTransparent) Color(0x1F000000)
+                                    if (isTransparent) MaterialTheme.colorScheme.surfaceVariant
                                     else selectedColor.copy(alpha = alphaContent)
                                 )
-                                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = alphaContent), RoundedCornerShape(8.dp))
+                                .border(
+                                    Dimens.swatchBorder,
+                                    MaterialTheme.colorScheme.outline.copy(alpha = alphaContent),
+                                    MaterialTheme.shapes.small
+                                )
                         )
                         OutlinedTextField(
                             value = hexColorInput,
@@ -1012,20 +1071,23 @@ fun CreateProjectDialog(
                                 }
                             },
                             enabled = !isTransparent,
-                            label = { Text("Kode Hex (mis. 3D8BFF)") },
+                            label = { Text(stringResource(R.string.create_project_hex_label)) },
+                            placeholder = { Text(stringResource(R.string.create_project_hex_placeholder)) },
                             singleLine = true,
-                            isError = !isTransparent && parseHexColor(hexColorInput) == null,
+                            isError = hexError,
+                            supportingText = if (hexError) {
+                                { Text(stringResource(R.string.create_project_hex_error)) }
+                            } else {
+                                null
+                            },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = MaterialTheme.shapes.medium
                         )
                     }
 
-                    // Picker HSV: tiga slider bergradien (Hue/Saturasi/
-                    // Terang). Pratinjau gradien di sekeliling track membuat
-                    // hasil geseran terbaca sebelum jempol lepas.
                     if (!isTransparent) {
                         HsvSliderRow(
-                            label = "Hue (Rona)",
+                            label = stringResource(R.string.create_project_hue),
                             value = hsvH,
                             valueRange = 0f..360f,
                             displayValue = "${hsvH.toInt()}°",
@@ -1037,7 +1099,7 @@ fun CreateProjectDialog(
                             onValueChange = { hsvH = it; syncHexFromHsv() }
                         )
                         HsvSliderRow(
-                            label = "Saturasi",
+                            label = stringResource(R.string.create_project_saturation),
                             value = hsvS,
                             valueRange = 0f..1f,
                             displayValue = "${(hsvS * 100).toInt()}%",
@@ -1050,7 +1112,7 @@ fun CreateProjectDialog(
                             onValueChange = { hsvS = it; syncHexFromHsv() }
                         )
                         HsvSliderRow(
-                            label = "Terang",
+                            label = stringResource(R.string.create_project_brightness),
                             value = hsvV,
                             valueRange = 0f..1f,
                             displayValue = "${(hsvV * 100).toInt()}%",
@@ -1063,56 +1125,60 @@ fun CreateProjectDialog(
                             onValueChange = { hsvV = it; syncHexFromHsv() }
                         )
 
-                    // Palet cepat: 16 warna terkurasi (netral + vivid),
-                    // 8 per baris. Klik mengeset HSV sehingga slider dan
-                    // hex selalu ikut sinkron.
-                    val quickPalette = listOf(
-                        Color.White, Color(0xFFC8CDD4), Color(0xFF8A919C), Color(0xFF3A3F46),
-                        Color(0xFF1B1E22), Color.Black, Color(0xFFF5E3C3), Color(0xFFFFF3B1),
-                        Color(0xFFFF5A5F), Color(0xFFFF8A3D), Color(0xFFFFC93D), Color(0xFF5AD46F),
-                        Color(0xFF2FBFA7), Color(0xFF3D8BFF), Color(0xFF7A5AF8), Color(0xFFF96BC5)
-                    )
-                    quickPalette.chunked(8).forEach { paletteRow ->
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            paletteRow.forEach { color ->
-                                val isSelected = !isTransparent && selectedColor == color
-                                val swatchArgb = color.toArgb()
-                                val swatchLum = (
-                                    0.299f * ((swatchArgb shr 16) and 0xFF) +
-                                        0.587f * ((swatchArgb shr 8) and 0xFF) +
-                                        0.114f * (swatchArgb and 0xFF)
-                                    ) / 255f
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(color.copy(alpha = alphaContent))
-                                        .border(
-                                            width = if (isSelected) 2.dp else 1.dp,
-                                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = alphaContent),
-                                            shape = RoundedCornerShape(8.dp)
-                                        )
-                                        .clickable(enabled = !isTransparent) {
-                                            applyColorToHsv(color)
-                                            syncHexFromHsv()
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = if (swatchLum > 0.55f) Color.Black else Color.White,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                        Text(
+                            text = stringResource(R.string.create_project_quick_palette),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        quickPalette.chunked(4).forEach { paletteRow ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+                            ) {
+                                paletteRow.forEach { colorInt ->
+                                    val swatchColor = Color(colorInt)
+                                    val isSelected = selectedColor == swatchColor
+                                    val hex = String.format(Locale.ROOT, "#%06X", 0xFFFFFF and colorInt)
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = Dimens.touchTarget)
+                                            .clip(MaterialTheme.shapes.small)
+                                            .clickable(role = Role.Button) {
+                                                applyColorToHsv(swatchColor)
+                                                syncHexFromHsv()
+                                            }
+                                            .semantics {
+                                                contentDescription = "$selectColorLabel $hex"
+                                                selected = isSelected
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(Dimens.swatchVisual)
+                                                .clip(MaterialTheme.shapes.small)
+                                                .background(swatchColor)
+                                                .border(
+                                                    width = if (isSelected) Dimens.swatchSelectedBorder else Dimens.swatchBorder,
+                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                    shape = MaterialTheme.shapes.small
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (isSelected) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = if (ColorUtils.isLightColor(colorInt)) Color.Black else Color.White,
+                                                    modifier = Modifier.size(Dimens.iconSmall)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
-                    }
                     }
                 }
             }
@@ -1123,24 +1189,24 @@ fun CreateProjectDialog(
                     val w = widthText.toIntOrNull() ?: 1080
                     val h = heightText.toIntOrNull() ?: 1920
                     onCreate(
-                        title.ifBlank { "Proyek Tanpa Nama" },
+                        title.ifBlank { untitledTitle },
                         w,
                         h,
                         isTransparent,
                         selectedColor.toArgb()
                     )
                 },
-                shape = RoundedCornerShape(10.dp)
+                shape = MaterialTheme.shapes.medium
             ) {
-                Text("Buat Proyek")
+                Text(stringResource(R.string.create_project_confirm))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Batal")
+                Text(stringResource(R.string.action_cancel))
             }
         },
-        shape = RoundedCornerShape(20.dp)
+        shape = MaterialTheme.shapes.extraLarge
     )
 }
 
