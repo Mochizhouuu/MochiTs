@@ -28,9 +28,9 @@ Project design record. Read before any UI work, update after design decisions.
 
 ## Shape and spacing
 
-- Radius scale: `MaterialTheme.shapes` 4 / 8 / 12 / 16 / 28 dp (extraSmall/small/medium/large/extraLarge). Tombol & field = medium (12dp), kartu & dialog = large (16dp) atau extraLarge (28dp) untuk AlertDialog default. Tidak ada `RoundedCornerShape` acak di HomeScreen/dialog baru.
+- Radius scale: `MaterialTheme.shapes` 4 / 8 / 12 / 16 / 28 dp (extraSmall/small/medium/large/extraLarge). Tombol utama & field = medium (12dp), tombol ringkas Settings = small (8dp), kartu & dialog = large (16dp) atau extraLarge (28dp) untuk AlertDialog default. Tidak ada `RoundedCornerShape` acak di HomeScreen/SettingsScreen/dialog baru.
 - Spacing grid: 4 / 8 dp tokens di `ui/theme/Spacing.kt` (`Spacing.xxs=2, xs=4, sm=8, md=12, lg=16, xl=24, xxl=32`).
-- Dimensi komponen di `ui/theme/Spacing.kt` (`Dimens.touchTarget=48dp`, `bottomBarGap=40dp`, `primaryButtonHeight=46dp`, `secondaryButtonHeight=40dp`, `homeCard=144dp`, `colorPreview=40dp`, `swatchVisual=36dp`, `sliderTrackHeight=26dp`).
+- Dimensi komponen di `ui/theme/Spacing.kt` (`Dimens.touchTarget=48dp`, `bottomBarGap=40dp`, `primaryButtonHeight=46dp`, `secondaryButtonHeight=40dp`, `homeCard=144dp`, `colorPreview=40dp`, `swatchVisual=36dp`, `sliderTrackHeight=26dp`). Token Settings: `buttonCompact32/36/40`, `buttonBorder=1dp`, `progressStroke=2dp`, `progressIndicatorHeight=6dp`, `progressIndicatorSize=24dp`, `contentMaxWidth=720dp`.
 - Screen padding: 16 dp; touch target: minimal 48 dp; kartu Home 144 dp persegi (rasio 1:1) agar seragam di grid 8 dp. Tinggi visual tombol boleh di bawah 48 dp selama area sentuhnya tetap 48 dp lewat `minimumInteractiveComponentSize()` bawaan Material 3.
 
 ## Icons
@@ -44,6 +44,7 @@ Project design record. Read before any UI work, update after design decisions.
 - Home bottom bar: menempel di bawah lewat `Scaffold.bottomBar` dengan jarak 40dp di atas bilah navigasi sistem (`navigationBarsPadding()` + `Dimens.bottomBarGap`); satu tombol utama `Buat Proyek Baru` (filled, tinggi visual 46dp) di bawah, satu baris dua tombol sekunder `Buka Proyek` dan `Impor Gambar` (outlined, tinggi visual 40dp); area sentuh ketiganya tetap 48dp.
 - Home empty state: kartu `Belum ada proyek` setinggi isinya (tanpa tinggi minimum), padding internal 16dp.
 - CreateProjectDialog: `AlertDialog` dengan kolom `verticalScroll` + `imePadding`; preset rasio 4 chip dalam satu baris; palet cepat 5 kolom lebih rapat (jarak 4dp, sel sentuh minimal 48dp); slider HSV dilipat di dalam bagian `Warna kustom` (default tertutup); satu tombol konfirmasi `Buat Proyek` + `Batal`.
+- SettingsScreen: daftar menu vertikal berikon (Tampilan, Model AI, Preset Gaya, Font, Folder Ekspor, Script, Editor) di dalam satu kartu; tiap menu membuka halaman sendiri dan tombol kembali/`BackHandler` kembali ke daftar. `TopAppBar` satu baris judul (`Pengaturan` di daftar, nama bagian di halaman); kartu judul bagian (`SettingsPageHeader`) dihapus. Tema berupa daftar radio ringkas. Tombol memakai `CompactButton` (`Surface` + `minimumInteractiveComponentSize` bawaan, sudut `MaterialTheme.shapes.small` 8dp, lebar mengikuti isi): 32dp untuk `Unduh`/`Unduh Ulang`/`Tanpa preset`, 36dp untuk `Tes File Script`/`Buka Panduan`/`Impor`/`Ekspor`/`Salin Detail Error`, 40dp untuk `Tambah Font`/`Pilih Folder Output`/`Ganti Folder Output`/`Tambah`; area sentuh tetap 48dp. Label `Bawaan` hanya satu per baris preset; teks `Belum ada folder yang dipilih.` memakai `onSurfaceVariant`; teks kecil tidak memakai `primary`.
 - Navigation: callback `onOpenEditor`, `onOpenProjects`, `onOpenFolder`, `onOpenSettings` tidak diubah.
 
 ## Decisions log
@@ -56,9 +57,10 @@ Project design record. Read before any UI work, update after design decisions.
 - 2027-01-01: Bottom bar Home diberi jarak 40dp di atas bilah navigasi sistem; tombol utama 46dp dan dua tombol sekunder 40dp secara visual, dengan area sentuh tetap 48dp (Material 3 `minimumInteractiveComponentSize`).
 - 2027-01-01: Kartu empty state Home dibuat setinggi isinya (token `emptyStateMinHeight` dihapus) dan padding internal 16dp; preset rasio kanvas menjadi 4 chip dalam satu baris.
 - 2027-01-01: Palet cepat CreateProjectDialog dirapatkan ke 5 kolom (jarak 4dp); slider HSV dipindah ke bagian `Warna kustom` yang dapat dibuka-tutup dan tertutup secara default. String baru `create_project_custom_color` ditambahkan ke `strings.xml`.
+- 2027-01-01: SettingsScreen: 7 tab horizontal diganti daftar menu vertikal berikon sesuai fungsi; tiap bagian membuka halaman sendiri (state `rememberSaveable`) dengan tombol kembali ke daftar. Kartu judul bagian dihapus; judul `Pengaturan` satu baris. Tombol menjadi ringkas (sudut 8dp, tinggi visual 32-40dp, lebar mengikuti isi, area sentuh 48dp lewat `CompactButton`); tema menjadi daftar radio ringkas; duplikat label `Bawaan` dihapus; `Belum ada folder yang dipilih.` memakai `onSurfaceVariant`; semua teks Settings masuk `strings.xml` (prefix `settings_`) dan penanda centang teks diganti ikon `Check`. Token baru di `Spacing.kt`: `buttonCompact32/36/40`, `buttonBorder`, `progressStroke`, `progressIndicatorHeight`, `progressIndicatorSize`, `contentMaxWidth`.
 
 ## Known gaps
 
-- Layar lain (EditorScreen, SettingsScreen, ProjectBrowserScreen) masih menyimpan temuan audit: hardcoded strings/colors, small touch targets, emoji/pictograph, dsb. — di luar cakupan task ini.
+- Layar lain (EditorScreen, ProjectBrowserScreen) masih menyimpan temuan audit: hardcoded strings/colors, small touch targets, emoji/pictograph, dsb. — di luar cakupan task ini.
 - Kontras `primary` di atas `surface` (4.43:1) belum diperbaiki di `Theme.kt`; untuk sementara teks kecil memakai `onSurface`.
 - Tampilan runtime belum diverifikasi (tidak ada emulator/screenshot); build & test hanya lewat GitHub Actions.

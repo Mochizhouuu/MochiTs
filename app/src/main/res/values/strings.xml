@@ -40,6 +40,9 @@
     <string name="action_cancel">Batal</string>
     <string name="action_all">Semua</string>
     <string name="action_delete">Hapus</string>
+    <string name="action_back">Kembali</string>
+    <string name="action_close">Tutup</string>
+    <string name="action_add">Tambah</string>
 
     <!-- Create project dialog -->
     <string name="create_project_title">Buat Proyek Baru</string>
@@ -61,4 +64,129 @@
     <string name="create_project_custom_color">Warna kustom</string>
     <string name="create_project_select_color">Pilih warna</string>
     <string name="create_project_confirm">Buat Proyek</string>
+
+    <!-- Settings: menu -->
+    <string name="settings_title">Pengaturan</string>
+    <string name="settings_section_appearance">Tampilan</string>
+    <string name="settings_section_appearance_desc">Atur warna aplikasi dan buka panduan.</string>
+    <string name="settings_section_model">Model AI</string>
+    <string name="settings_section_model_desc">Pilih cara mengisi area yang diseleksi.</string>
+    <string name="settings_section_presets">Preset Gaya</string>
+    <string name="settings_section_presets_desc">Simpan kombinasi huruf dan warna untuk dipakai lagi.</string>
+    <string name="settings_section_font">Font</string>
+    <string name="settings_section_font_desc">Tambah font dari file .ttf atau .otf.</string>
+    <string name="settings_section_folder">Folder Ekspor</string>
+    <string name="settings_section_folder_desc">Tentukan folder untuk hasil ekspor.</string>
+    <string name="settings_section_script">Script</string>
+    <string name="settings_section_script_desc">Atur cara membaca file script terjemahan.</string>
+    <string name="settings_section_editor">Editor</string>
+    <string name="settings_section_editor_desc">Bantuan saat menggeser lapisan.</string>
+
+    <!-- Settings: Tampilan -->
+    <string name="settings_theme_title">Tema aplikasi</string>
+    <string name="settings_theme_system">Ikuti sistem</string>
+    <string name="settings_theme_system_desc">Mengikuti pengaturan terang atau gelap HP.</string>
+    <string name="settings_theme_light">Terang</string>
+    <string name="settings_theme_light_desc">Latar putih dengan aksen biru.</string>
+    <string name="settings_theme_dark">Gelap</string>
+    <string name="settings_theme_dark_desc">Nyaman dipakai di ruangan redup.</string>
+    <string name="settings_help_title">Bantuan</string>
+    <string name="settings_help_desc">Cara memakai fitur, membaca naskah, dan mengekspor.</string>
+    <string name="settings_open_guide">Buka Panduan</string>
+    <string name="settings_open_guide_failed">Tidak bisa membuka panduan. Browser tidak tersedia.</string>
+    <string name="settings_about_version">MochiTs 1.0.0</string>
+    <string name="settings_about_desc">Editor teks &amp; gambar untuk komik.</string>
+
+    <!-- Settings: Model AI -->
+    <string name="settings_model_telea">Telea (OpenCV)</string>
+    <string name="settings_model_telea_desc">Cepat dan tanpa unduhan</string>
+    <string name="settings_model_lama">LaMa AI Neural Inpaint</string>
+    <string name="settings_status_ready">Siap</string>
+    <string name="settings_lama_status_downloaded">Hasil lebih halus, sudah tersimpan</string>
+    <string name="settings_lama_status_downloading">Mengunduh model %1$d%%</string>
+    <string name="settings_lama_status_corrupted">Unduhan gagal, coba ulangi</string>
+    <string name="settings_lama_status_not_downloaded">Untuk latar rumit, unduh sekitar 196 MB</string>
+    <string name="settings_lama_ready">Model LaMa siap dipakai.</string>
+    <string name="settings_download">Unduh</string>
+    <string name="settings_retry_download">Unduh Ulang</string>
+    <string name="settings_error_detail_desc">Detail kesalahan</string>
+
+    <!-- Settings: Preset Gaya -->
+    <string name="settings_import">Impor</string>
+    <string name="settings_export">Ekspor</string>
+    <string name="settings_importing">Mengimpor...</string>
+    <string name="settings_preset_file_unreadable">File tidak bisa dibaca.</string>
+    <string name="settings_preset_imported">%1$d preset gaya diimpor.</string>
+    <string name="settings_preset_import_failed">Gagal mengimpor preset.</string>
+    <string name="settings_preset_export_unwritable">Tujuan tidak bisa ditulis.</string>
+    <string name="settings_preset_exported">Preset diekspor.</string>
+    <string name="settings_preset_export_failed">Gagal mengekspor preset.</string>
+    <string name="settings_presets_all">Semua preset (%1$d)</string>
+    <string name="settings_presets_empty">Belum ada preset. Buat dari menu Style di editor.</string>
+    <string name="settings_preset_subtitle">%1$s %2$s</string>
+    <string name="settings_preset_subtitle_custom">%1$s %2$s / %3$s / %4$s</string>
+    <string name="settings_preset_builtin">Bawaan</string>
+    <string name="settings_preset_pin_desc">Sematkan %1$s ke atas</string>
+    <string name="settings_preset_unpin_desc">Lepas %1$s dari atas</string>
+    <string name="settings_preset_delete_desc">Hapus preset %1$s</string>
+    <string name="settings_preset_selected">Preset terpilih</string>
+    <string name="settings_restore_builtin">Kembalikan preset bawaan (%1$d)</string>
+    <string name="settings_builtin_restored">Preset bawaan dikembalikan.</string>
+    <string name="settings_delete_preset_title">Hapus Preset</string>
+    <string name="settings_hide_builtin_message">Sembunyikan preset bawaan \"%1$s\"? Bisa dikembalikan lagi.</string>
+    <string name="settings_delete_preset_message">Hapus preset \"%1$s\"? Teks yang sudah memakainya tidak berubah.</string>
+    <string name="settings_preset_hidden">Preset \"%1$s\" disembunyikan.</string>
+    <string name="settings_preset_deleted">Preset \"%1$s\" dihapus.</string>
+
+    <!-- Settings: Font -->
+    <string name="settings_add_font">Tambah Font</string>
+    <string name="settings_font_import_failed">Gagal mengimpor font.</string>
+    <string name="settings_font_added">Font \"%1$s\" ditambahkan.</string>
+    <string name="settings_custom_fonts_count">Font kustom terpasang (%1$d)</string>
+    <string name="settings_custom_fonts_empty">Belum ada font kustom. Font bawaan tetap tersedia.</string>
+    <string name="settings_font_delete_desc">Hapus font %1$s</string>
+    <string name="settings_delete_font_title">Hapus Font</string>
+    <string name="settings_delete_font_message">Hapus \"%1$s\"? Teks yang memakainya akan kembali ke font bawaan.</string>
+    <string name="settings_font_deleted">Font \"%1$s\" dihapus.</string>
+
+    <!-- Settings: Folder Ekspor -->
+    <string name="settings_active_folder">Folder aktif</string>
+    <string name="settings_folder_ready">Siap digunakan</string>
+    <string name="settings_folder_permission_lost">Izin folder hilang</string>
+    <string name="settings_folder_none">Belum ada folder yang dipilih.</string>
+    <string name="settings_pick_folder">Pilih Folder Output</string>
+    <string name="settings_change_folder">Ganti Folder Output</string>
+    <string name="settings_folder_saved">Folder tujuan disimpan.</string>
+
+    <!-- Settings: Script -->
+    <string name="settings_script_auto_restore">Muat ulang script otomatis</string>
+    <string name="settings_script_auto_restore_desc">Lanjut dari halaman dan baris terakhir.</string>
+    <string name="settings_script_test">Tes File Script</string>
+    <string name="settings_script_test_read_failed">Gagal membaca file. Pilih .txt atau .docx.</string>
+    <string name="settings_script_separator_title">Pemisah Halaman</string>
+    <string name="settings_script_separator_desc">Penanda awal halaman baru.</string>
+    <string name="settings_script_separator_label">Pola</string>
+    <string name="settings_script_separator_placeholder">P\\d+</string>
+    <string name="settings_script_style_title">Gaya per Simbol</string>
+    <string name="settings_script_style_desc">Awalan baris menentukan preset teksnya.</string>
+    <string name="settings_script_symbol_label">Simbol</string>
+    <string name="settings_script_new_symbol_label">Simbol baru</string>
+    <string name="settings_script_no_preset">Tanpa preset</string>
+    <string name="settings_script_append">Gabung ke baris sebelumnya</string>
+    <string name="settings_script_linked">Balon baru, tersambung (//)</string>
+    <string name="settings_script_delete_mapping_desc">Hapus pemetaan</string>
+    <string name="settings_script_restore_default">Kembalikan bawaan</string>
+    <string name="settings_script_test_result_title">Tes Script</string>
+    <string name="settings_file_fallback">File</string>
+    <string name="settings_script_test_summary">%1$d halaman, %2$d entri, %3$d terhubung</string>
+    <string name="settings_script_test_symbols">Simbol: %1$s</string>
+    <string name="settings_script_test_symbol_item">%1$s ×%2$d</string>
+
+    <!-- Settings: Editor & dialog error unduhan -->
+    <string name="settings_editor_snap_title">Jepit ke tengah kanvas</string>
+    <string name="settings_editor_snap_desc">Lapisan berhenti tepat di tengah saat digeser.</string>
+    <string name="settings_download_error_title">Gagal Mengunduh Model</string>
+    <string name="settings_download_error_message">Unduhan model gagal. Detail teknis:</string>
+    <string name="settings_copy_error_detail">Salin Detail Error</string>
+    <string name="settings_error_copied">Detail error berhasil disalin ke papan klip.</string>
 </resources>

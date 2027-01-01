@@ -27,4 +27,13 @@ object Dimens {
     val sliderTrackHeight = 26.dp
     val iconSmall = 16.dp
     val iconMedium = 20.dp
+    // Settings
+    val buttonCompact32 = 32.dp
+    val buttonCompact36 = 36.dp
+    val buttonCompact40 = 40.dp
+    val buttonBorder = 1.dp
+    val progressStroke = 2.dp
+    val progressIndicatorHeight = 6.dp
+    val progressIndicatorSize = 24.dp
+    val contentMaxWidth = 720.dp
 }
