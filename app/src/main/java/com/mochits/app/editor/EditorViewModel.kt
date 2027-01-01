@@ -417,7 +417,20 @@ class EditorViewModel @Inject constructor(
             }
             else -> layer.text
         }
-        updateSelectedTextContent(newText)
+        if (newText.length == layer.text.length) {
+            // Transformasi huruf tidak mengubah panjang: indeks richSpans tetap valid.
+            saveUndoSnapshot()
+            layers.value = layers.value.map { l ->
+                if (l.id == selectedId && l is Layer.TextLayer) {
+                    growBoxToFit(l.copy(text = newText))
+                } else {
+                    l
+                }
+            }
+            autoSave()
+        } else {
+            updateSelectedTextContent(newText)
+        }
     }
 
 val defaultTextStyle = MutableStateFlow(TextStyleConfig())

@@ -313,6 +313,24 @@ class EditorViewModelTest {
     }
 
     @Test
+    fun testApplyCapitalizationTransform_uppercasePreservesRichSpans() {
+        viewModel.addTextLayer("halo dunia")
+        val layerId = viewModel.selectedLayerId.value
+        assertNotNull(layerId)
+
+        val red = 0xFFFF0000.toInt()
+        viewModel.applySpanStyle(start = 0, end = 4, textColor = red, saveUndo = false)
+        val spansBefore = (viewModel.layers.value.find { it.id == layerId } as Layer.TextLayer).richSpans
+        assertTrue(spansBefore.any { it.start == 0 && it.end == 4 && it.textColor == red })
+
+        viewModel.applyCapitalizationTransform("uppercase")
+
+        val layer = viewModel.layers.value.find { it.id == layerId } as Layer.TextLayer
+        assertEquals("HALO DUNIA", layer.text)
+        assertEquals(spansBefore, layer.richSpans)
+    }
+
+    @Test
     fun testDeleteLayer_removesLayerAndClearsSelection() {
         viewModel.addTextLayer("Layer To Delete")
         val textLayerId = viewModel.selectedLayerId.value
