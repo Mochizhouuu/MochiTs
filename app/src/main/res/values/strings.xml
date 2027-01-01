@@ -187,6 +187,6 @@
     <string name="settings_editor_snap_desc">Lapisan berhenti tepat di tengah saat digeser.</string>
     <string name="settings_download_error_title">Gagal Mengunduh Model</string>
     <string name="settings_download_error_message">Unduhan model gagal. Detail teknis:</string>
-    <string name="settings_copy_error_detail">Salin Detail Error</string>
-    <string name="settings_error_copied">Detail error berhasil disalin ke papan klip.</string>
+    <string name="settings_copy_error_detail">Salin Detail Kesalahan</string>
+    <string name="settings_error_copied">Detail kesalahan berhasil disalin ke papan klip.</string>
 </resources>
