@@ -30,8 +30,8 @@ Project design record. Read before any UI work, update after design decisions.
 
 - Radius scale: `MaterialTheme.shapes` 4 / 8 / 12 / 16 / 28 dp (extraSmall/small/medium/large/extraLarge). Tombol & field = medium (12dp), kartu & dialog = large (16dp) atau extraLarge (28dp) untuk AlertDialog default. Tidak ada `RoundedCornerShape` acak di HomeScreen/dialog baru.
 - Spacing grid: 4 / 8 dp tokens di `ui/theme/Spacing.kt` (`Spacing.xxs=2, xs=4, sm=8, md=12, lg=16, xl=24, xxl=32`).
-- Dimensi komponen di `ui/theme/Spacing.kt` (`Dimens.touchTarget=48dp`, `buttonMinHeight=56dp`, `homeCard=144dp`, `emptyStateMinHeight=160dp`, `colorPreview=40dp`, `swatchVisual=36dp`, `sliderTrackHeight=26dp`).
-- Screen padding: 16 dp; touch target: minimal 48 dp; kartu Home 144 dp persegi (rasio 1:1) agar seragam di grid 8 dp.
+- Dimensi komponen di `ui/theme/Spacing.kt` (`Dimens.touchTarget=48dp`, `bottomBarGap=40dp`, `primaryButtonHeight=46dp`, `secondaryButtonHeight=40dp`, `homeCard=144dp`, `colorPreview=40dp`, `swatchVisual=36dp`, `sliderTrackHeight=26dp`).
+- Screen padding: 16 dp; touch target: minimal 48 dp; kartu Home 144 dp persegi (rasio 1:1) agar seragam di grid 8 dp. Tinggi visual tombol boleh di bawah 48 dp selama area sentuhnya tetap 48 dp lewat `minimumInteractiveComponentSize()` bawaan Material 3.
 
 ## Icons
 
@@ -41,8 +41,9 @@ Project design record. Read before any UI work, update after design decisions.
 ## Components
 
 - Shared: `Scaffold`, `TopAppBar`, `Button` (satu aksi utama), `OutlinedButton` (aksi sekunder), `TextButton`, `OutlinedTextField`, `FilterChip`, `AlertDialog`, `Card`.
-- Home bottom bar: satu tombol utama `Buat Proyek Baru` (filled, tinggi minimum 56dp) di bawah, satu baris dua tombol sekunder `Buka Proyek` dan `Impor Gambar` (outlined, minimum 48dp).
-- CreateProjectDialog: `AlertDialog` dengan kolom `verticalScroll` + `imePadding`; preset rasio 2x2 chip; grid palet 4 kolom dengan sel sentuh minimal 48dp; satu tombol konfirmasi `Buat Proyek` + `Batal`.
+- Home bottom bar: menempel di bawah lewat `Scaffold.bottomBar` dengan jarak 40dp di atas bilah navigasi sistem (`navigationBarsPadding()` + `Dimens.bottomBarGap`); satu tombol utama `Buat Proyek Baru` (filled, tinggi visual 46dp) di bawah, satu baris dua tombol sekunder `Buka Proyek` dan `Impor Gambar` (outlined, tinggi visual 40dp); area sentuh ketiganya tetap 48dp.
+- Home empty state: kartu `Belum ada proyek` setinggi isinya (tanpa tinggi minimum), padding internal 16dp.
+- CreateProjectDialog: `AlertDialog` dengan kolom `verticalScroll` + `imePadding`; preset rasio 4 chip dalam satu baris; palet cepat 5 kolom lebih rapat (jarak 4dp, sel sentuh minimal 48dp); slider HSV dilipat di dalam bagian `Warna kustom` (default tertutup); satu tombol konfirmasi `Buat Proyek` + `Batal`.
 - Navigation: callback `onOpenEditor`, `onOpenProjects`, `onOpenFolder`, `onOpenSettings` tidak diubah.
 
 ## Decisions log
@@ -52,6 +53,9 @@ Project design record. Read before any UI work, update after design decisions.
 - 2026-12-31: CreateProjectDialog dibuat scrollable; rasio kanvas 2x2 agar tidak terpotong di 360dp dan 1.3x font; palet cepat memakai `ColorUtils.defaultPresetColors` yang sudah ada (konsisten dengan editor) dalam grid 4 kolom dengan target 48dp.
 - 2026-12-31: Token spacing/dimensi baru di `ui/theme/Spacing.kt`; `Theme.kt` tidak diubah agar layar lain tidak terdampak.
 - 2026-12-31: Empty state Home memakai tinggi minimum (bukan tinggi tetap) dan teks Indonesia.
+- 2027-01-01: Bottom bar Home diberi jarak 40dp di atas bilah navigasi sistem; tombol utama 46dp dan dua tombol sekunder 40dp secara visual, dengan area sentuh tetap 48dp (Material 3 `minimumInteractiveComponentSize`).
+- 2027-01-01: Kartu empty state Home dibuat setinggi isinya (token `emptyStateMinHeight` dihapus) dan padding internal 16dp; preset rasio kanvas menjadi 4 chip dalam satu baris.
+- 2027-01-01: Palet cepat CreateProjectDialog dirapatkan ke 5 kolom (jarak 4dp); slider HSV dipindah ke bagian `Warna kustom` yang dapat dibuka-tutup dan tertutup secara default. String baru `create_project_custom_color` ditambahkan ke `strings.xml`.
 
 ## Known gaps
 

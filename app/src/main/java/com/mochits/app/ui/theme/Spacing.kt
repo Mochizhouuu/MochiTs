@@ -16,9 +16,10 @@ object Spacing {
 /** Component dimensions shared by shell screens. */
 object Dimens {
     val touchTarget = 48.dp
-    val buttonMinHeight = 56.dp
+    val bottomBarGap = 40.dp
+    val primaryButtonHeight = 46.dp
+    val secondaryButtonHeight = 40.dp
     val homeCard = 144.dp
-    val emptyStateMinHeight = 160.dp
     val colorPreview = 40.dp
     val swatchVisual = 36.dp
     val swatchBorder = 1.dp

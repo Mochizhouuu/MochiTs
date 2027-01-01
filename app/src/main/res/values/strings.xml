@@ -58,6 +58,7 @@
     <string name="create_project_saturation">Saturasi</string>
     <string name="create_project_brightness">Kecerahan</string>
     <string name="create_project_quick_palette">Palet cepat</string>
+    <string name="create_project_custom_color">Warna kustom</string>
     <string name="create_project_select_color">Pilih warna</string>
     <string name="create_project_confirm">Buat Proyek</string>
 </resources>

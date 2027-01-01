@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
@@ -47,6 +49,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -384,7 +387,12 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.background)
                         .navigationBarsPadding()
-                        .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                        .padding(
+                            start = Spacing.lg,
+                            end = Spacing.lg,
+                            top = Spacing.md,
+                            bottom = Dimens.bottomBarGap
+                        ),
                     verticalArrangement = Arrangement.spacedBy(Spacing.sm)
                 ) {
                     Row(
@@ -403,7 +411,7 @@ fun HomeScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = Dimens.touchTarget),
+                                .heightIn(min = Dimens.secondaryButtonHeight),
                             shape = MaterialTheme.shapes.medium,
                             contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm)
                         ) {
@@ -425,7 +433,7 @@ fun HomeScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = Dimens.touchTarget),
+                                .heightIn(min = Dimens.secondaryButtonHeight),
                             shape = MaterialTheme.shapes.medium,
                             contentPadding = PaddingValues(horizontal = Spacing.md, vertical = Spacing.sm)
                         ) {
@@ -440,7 +448,7 @@ fun HomeScreen(
                         onClick = { showCreateDialog = true },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = Dimens.buttonMinHeight),
+                            .heightIn(min = Dimens.primaryButtonHeight),
                         shape = MaterialTheme.shapes.medium
                     ) {
                         Icon(
@@ -489,18 +497,14 @@ fun HomeScreen(
 
                 if (folderSummaries.isEmpty() && recentProjects.isEmpty()) {
                     Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = Dimens.emptyStateMinHeight),
+                        modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.large,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = Dimens.emptyStateMinHeight)
-                                .padding(horizontal = Spacing.lg),
-                            verticalArrangement = Arrangement.Center,
+                                .padding(horizontal = Spacing.lg, vertical = Spacing.lg),
                             horizontalAlignment = Alignment.Start
                         ) {
                             Text(
@@ -894,6 +898,7 @@ fun CreateProjectDialog(
     var widthText by rememberSaveable { mutableStateOf("1080") }
     var heightText by rememberSaveable { mutableStateOf("1920") }
     var isTransparent by rememberSaveable { mutableStateOf(false) }
+    var showCustomColor by rememberSaveable { mutableStateOf(false) }
 
     // HSV picker state drives the sliders, hex field, and quick palette.
     var hsvH by rememberSaveable { mutableStateOf(0f) } // 0..360
@@ -990,23 +995,28 @@ fun CreateProjectDialog(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    ratioPresets.chunked(2).forEach { rowPresets ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                        ) {
-                            rowPresets.forEach { (ratio, size) ->
-                                FilterChip(
-                                    selected = widthText.toIntOrNull() == size.first &&
-                                        heightText.toIntOrNull() == size.second,
-                                    onClick = {
-                                        widthText = size.first.toString()
-                                        heightText = size.second.toString()
-                                    },
-                                    label = { Text(ratio) },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                    ) {
+                        ratioPresets.forEach { (ratio, size) ->
+                            FilterChip(
+                                selected = widthText.toIntOrNull() == size.first &&
+                                    heightText.toIntOrNull() == size.second,
+                                onClick = {
+                                    widthText = size.first.toString()
+                                    heightText = size.second.toString()
+                                },
+                                label = {
+                                    Text(
+                                        text = ratio,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
@@ -1086,98 +1096,129 @@ fun CreateProjectDialog(
                     }
 
                     if (!isTransparent) {
-                        HsvSliderRow(
-                            label = stringResource(R.string.create_project_hue),
-                            value = hsvH,
-                            valueRange = 0f..360f,
-                            displayValue = "${hsvH.toInt()}°",
-                            gradient = Brush.horizontalGradient(
-                                listOf(0f, 0.1667f, 0.3333f, 0.5f, 0.6667f, 0.8333f, 1f).map { t ->
-                                    Color(android.graphics.Color.HSVToColor(floatArrayOf(t * 360f, 1f, 1f)))
-                                }
-                            ),
-                            onValueChange = { hsvH = it; syncHexFromHsv() }
-                        )
-                        HsvSliderRow(
-                            label = stringResource(R.string.create_project_saturation),
-                            value = hsvS,
-                            valueRange = 0f..1f,
-                            displayValue = "${(hsvS * 100).toInt()}%",
-                            gradient = Brush.horizontalGradient(
-                                listOf(
-                                    Color(android.graphics.Color.HSVToColor(floatArrayOf(hsvH, 0f, hsvV))),
-                                    Color(android.graphics.Color.HSVToColor(floatArrayOf(hsvH, 1f, hsvV)))
-                                )
-                            ),
-                            onValueChange = { hsvS = it; syncHexFromHsv() }
-                        )
-                        HsvSliderRow(
-                            label = stringResource(R.string.create_project_brightness),
-                            value = hsvV,
-                            valueRange = 0f..1f,
-                            displayValue = "${(hsvV * 100).toInt()}%",
-                            gradient = Brush.horizontalGradient(
-                                listOf(
-                                    Color.Black,
-                                    Color(android.graphics.Color.HSVToColor(floatArrayOf(hsvH, hsvS, 1f)))
-                                )
-                            ),
-                            onValueChange = { hsvV = it; syncHexFromHsv() }
-                        )
-
                         Text(
                             text = stringResource(R.string.create_project_quick_palette),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        quickPalette.chunked(4).forEach { paletteRow ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
-                            ) {
-                                paletteRow.forEach { colorInt ->
-                                    val swatchColor = Color(colorInt)
-                                    val isSelected = selectedColor == swatchColor
-                                    val hex = String.format(Locale.ROOT, "#%06X", 0xFFFFFF and colorInt)
-                                    Box(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = Dimens.touchTarget)
-                                            .clip(MaterialTheme.shapes.small)
-                                            .clickable(role = Role.Button) {
-                                                applyColorToHsv(swatchColor)
-                                                syncHexFromHsv()
-                                            }
-                                            .semantics {
-                                                contentDescription = "$selectColorLabel $hex"
-                                                selected = isSelected
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                        ) {
+                            quickPalette.chunked(5).forEach { paletteRow ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+                                ) {
+                                    paletteRow.forEach { colorInt ->
+                                        val swatchColor = Color(colorInt)
+                                        val isSelected = selectedColor == swatchColor
+                                        val hex = String.format(Locale.ROOT, "#%06X", 0xFFFFFF and colorInt)
                                         Box(
                                             modifier = Modifier
-                                                .size(Dimens.swatchVisual)
+                                                .weight(1f)
+                                                .heightIn(min = Dimens.touchTarget)
                                                 .clip(MaterialTheme.shapes.small)
-                                                .background(swatchColor)
-                                                .border(
-                                                    width = if (isSelected) Dimens.swatchSelectedBorder else Dimens.swatchBorder,
-                                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                                                    shape = MaterialTheme.shapes.small
-                                                ),
+                                                .clickable(role = Role.Button) {
+                                                    applyColorToHsv(swatchColor)
+                                                    syncHexFromHsv()
+                                                }
+                                                .semantics {
+                                                    contentDescription = "$selectColorLabel $hex"
+                                                    selected = isSelected
+                                                },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            if (isSelected) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null,
-                                                    tint = if (ColorUtils.isLightColor(colorInt)) Color.Black else Color.White,
-                                                    modifier = Modifier.size(Dimens.iconSmall)
-                                                )
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(Dimens.swatchVisual)
+                                                    .clip(MaterialTheme.shapes.small)
+                                                    .background(swatchColor)
+                                                    .border(
+                                                        width = if (isSelected) Dimens.swatchSelectedBorder else Dimens.swatchBorder,
+                                                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                                                        shape = MaterialTheme.shapes.small
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (isSelected) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Check,
+                                                        contentDescription = null,
+                                                        tint = if (ColorUtils.isLightColor(colorInt)) Color.Black else Color.White,
+                                                        modifier = Modifier.size(Dimens.iconSmall)
+                                                    )
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = Dimens.touchTarget)
+                                .toggleable(
+                                    value = showCustomColor,
+                                    role = Role.Button,
+                                    onValueChange = { showCustomColor = it }
+                                ),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = stringResource(R.string.create_project_custom_color),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Icon(
+                                imageVector = if (showCustomColor) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (showCustomColor) {
+                            HsvSliderRow(
+                                label = stringResource(R.string.create_project_hue),
+                                value = hsvH,
+                                valueRange = 0f..360f,
+                                displayValue = "${hsvH.toInt()}°",
+                                gradient = Brush.horizontalGradient(
+                                    listOf(0f, 0.1667f, 0.3333f, 0.5f, 0.6667f, 0.8333f, 1f).map { t ->
+                                        Color(android.graphics.Color.HSVToColor(floatArrayOf(t * 360f, 1f, 1f)))
+                                    }
+                                ),
+                                onValueChange = { hsvH = it; syncHexFromHsv() }
+                            )
+                            HsvSliderRow(
+                                label = stringResource(R.string.create_project_saturation),
+                                value = hsvS,
+                                valueRange = 0f..1f,
+                                displayValue = "${(hsvS * 100).toInt()}%",
+                                gradient = Brush.horizontalGradient(
+                                    listOf(
+                                        Color(android.graphics.Color.HSVToColor(floatArrayOf(hsvH, 0f, hsvV))),
+                                        Color(android.graphics.Color.HSVToColor(floatArrayOf(hsvH, 1f, hsvV)))
+                                    )
+                                ),
+                                onValueChange = { hsvS = it; syncHexFromHsv() }
+                            )
+                            HsvSliderRow(
+                                label = stringResource(R.string.create_project_brightness),
+                                value = hsvV,
+                                valueRange = 0f..1f,
+                                displayValue = "${(hsvV * 100).toInt()}%",
+                                gradient = Brush.horizontalGradient(
+                                    listOf(
+                                        Color.Black,
+                                        Color(android.graphics.Color.HSVToColor(floatArrayOf(hsvH, hsvS, 1f)))
+                                    )
+                                ),
+                                onValueChange = { hsvV = it; syncHexFromHsv() }
+                            )
                         }
                     }
                 }
