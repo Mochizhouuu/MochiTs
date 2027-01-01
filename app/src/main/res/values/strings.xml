@@ -189,4 +189,17 @@
     <string name="settings_download_error_message">Unduhan model gagal. Detail teknis:</string>
     <string name="settings_copy_error_detail">Salin Detail Kesalahan</string>
     <string name="settings_error_copied">Detail kesalahan berhasil disalin ke papan klip.</string>
+
+    <!-- Editor: bottom panel frame -->
+    <string name="editor_panel_erase">Erase</string>
+    <string name="editor_panel_text">Text</string>
+    <string name="editor_panel_effect">Effect</string>
+    <string name="editor_panel_font">Font</string>
+    <string name="editor_panel_style">Style</string>
+    <string name="editor_panel_layers">Layers</string>
+    <string name="editor_panel_script">Script</string>
+    <string name="editor_panel_expand">Bentangkan panel</string>
+    <string name="editor_panel_collapse">Ciutkan panel</string>
+    <string name="editor_panel_drag_handle">Tarik untuk mengubah tinggi panel</string>
+    <string name="editor_panel_script_change_file">Ganti file</string>
 </resources>

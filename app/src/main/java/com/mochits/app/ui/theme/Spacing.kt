@@ -36,4 +36,15 @@ object Dimens {
     val progressIndicatorHeight = 6.dp
     val progressIndicatorSize = 24.dp
     val contentMaxWidth = 720.dp
+    // Editor bottom panel
+    val editorPanelDefaultHeightFraction = 0.35f
+    val editorPanelMaxHeightFraction = 0.65f
+    val editorPanelChromeReserve = 200.dp
+    val editorPanelMinHeight = 140.dp
+    val editorPanelCorner = 20.dp
+    val editorPanelElevation = 6.dp
+    val editorPanelHandleTouchHeight = 28.dp
+    val editorPanelHandleWidth = 36.dp
+    val editorPanelHandleHeight = 4.dp
+    val editorPanelHeaderIcon = 22.dp
 }

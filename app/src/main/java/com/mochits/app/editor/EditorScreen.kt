@@ -33,11 +33,15 @@ import android.graphics.Paint as AndroidPaint
 import android.graphics.RectF
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import com.mochits.app.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -49,7 +53,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.lazy.items
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
@@ -69,7 +72,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.mochits.app.model.EditorPanel
@@ -82,6 +91,8 @@ import com.mochits.app.text.TextRenderer
 import com.mochits.app.ui.color.ColorPickerRow
 import com.mochits.app.ui.color.ColorUtils
 import com.mochits.app.settings.DownloadErrorDialog
+import com.mochits.app.ui.theme.Dimens
+import com.mochits.app.ui.theme.Spacing
 import java.io.File
 import kotlin.math.roundToInt
 
@@ -92,6 +103,69 @@ private enum class TextHandleType {
 /** Batas ukuran huruf, dipakai slider dan handle resize agar konsisten. */
 private const val MIN_FONT_SIZE = 8f
 private const val MAX_FONT_SIZE = 600f
+
+/**
+ * Bounding box of a text layer in canvas-viewport pixels, including rotation.
+ * Rotation happens around the layer bounds center, matching the selection frame.
+ */
+private fun textLayerScreenBounds(
+    bounds: RectF,
+    rotationDeg: Float,
+    scale: Float,
+    offsetX: Float,
+    offsetY: Float
+): RectF {
+    if (rotationDeg == 0f) {
+        return RectF(
+            bounds.left * scale + offsetX,
+            bounds.top * scale + offsetY,
+            bounds.right * scale + offsetX,
+            bounds.bottom * scale + offsetY
+        )
+    }
+    val centerX = bounds.centerX()
+    val centerY = bounds.centerY()
+    val rad = Math.toRadians(rotationDeg.toDouble())
+    val cosA = kotlin.math.cos(rad).toFloat()
+    val sinA = kotlin.math.sin(rad).toFloat()
+    val corners = arrayOf(
+        bounds.left to bounds.top,
+        bounds.right to bounds.top,
+        bounds.right to bounds.bottom,
+        bounds.left to bounds.bottom
+    )
+    var minX = Float.POSITIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+    for ((px, py) in corners) {
+        val dx = px - centerX
+        val dy = py - centerY
+        val sx = (centerX + dx * cosA - dy * sinA) * scale + offsetX
+        val sy = (centerY + dx * sinA + dy * cosA) * scale + offsetY
+        if (sx < minX) minX = sx
+        if (sx > maxX) maxX = sx
+        if (sy < minY) minY = sy
+        if (sy > maxY) maxY = sy
+    }
+    return RectF(minX, minY, maxX, maxY)
+}
+
+/**
+ * Minimal shift on one axis so [start]..[end] fits inside 0..viewport with
+ * [margin] on both sides. Content larger than the viewport aligns to the start.
+ */
+private fun visibilityShift(start: Float, end: Float, viewport: Float, margin: Float): Float {
+    if (viewport <= margin * 2f) return 0f
+    val available = viewport - margin * 2f
+    val span = end - start
+    return when {
+        span >= available -> margin - start
+        start < margin -> margin - start
+        end > viewport - margin -> (viewport - margin) - end
+        else -> 0f
+    }
+}
 
 /**
  * Empat sudut quad perspektif dalam koordinat kanvas. [quad] null =
@@ -974,12 +1048,45 @@ val imageEffectRevision by viewModel.imageEffectRevision.collectAsState()
                 .fillMaxSize()
                 .background(Color.DarkGray)
         ) {
-            val viewportW = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
-            val viewportH = with(androidx.compose.ui.platform.LocalDensity.current) { maxHeight.toPx() }
+            val canvasDensity = LocalDensity.current
+            val viewportW = with(canvasDensity) { maxWidth.toPx() }
+            val viewportH = with(canvasDensity) { maxHeight.toPx() }
             LaunchedEffect(viewportW, viewportH) {
                 if (viewportW > 0f && viewportH > 0f) {
                     currentViewportW = viewportW
                     currentViewportH = viewportH
+                }
+            }
+            // Saat panel bawah terbuka atau berubah tinggi, geser kanvas
+            // secukupnya agar teks terpilih tetap terlihat di atas panel.
+            LaunchedEffect(activePanel, selectedLayerId, viewportW, viewportH) {
+                if (activePanel == EditorPanel.NONE || viewportW <= 0f || viewportH <= 0f) {
+                    return@LaunchedEffect
+                }
+                val layer = viewModel.layers.value
+                    .firstOrNull { it.id == viewModel.selectedLayerId.value } as? Layer.TextLayer
+                    ?: return@LaunchedEffect
+                val canvasState = viewModel.canvasState
+                if (!canvasState.isTransformInitialized) return@LaunchedEffect
+                val bounds = textRenderer.getTextBounds(layer)
+                if (bounds.width() <= 0f || bounds.height() <= 0f) return@LaunchedEffect
+                val screenBounds = textLayerScreenBounds(
+                    bounds = bounds,
+                    rotationDeg = layer.rotation,
+                    scale = canvasState.scale,
+                    offsetX = canvasState.offsetX,
+                    offsetY = canvasState.offsetY
+                )
+                val margin = with(canvasDensity) { Spacing.md.toPx() }
+                val shiftX = visibilityShift(screenBounds.left, screenBounds.right, viewportW, margin)
+                val shiftY = visibilityShift(screenBounds.top, screenBounds.bottom, viewportH, margin)
+                if (shiftX != 0f || shiftY != 0f) {
+                    canvasState.updateTransform(
+                        canvasState.scale,
+                        canvasState.offsetX + shiftX,
+                        canvasState.offsetY + shiftY
+                    )
+                    triggerRedraw++
                 }
             }
             var lastTouchCanvasPt by remember { mutableStateOf(Offset.Zero) }
@@ -3292,6 +3399,121 @@ private fun SectionCard(
     }
 }
 
+/**
+ * Bingkai bersama untuk semua panel bawah Editor: gagang tarik, kepala satu
+ * baris tanpa keterangan, dan isi panel yang bisa digulir.
+ *
+ * Tinggi default dibatasi 35% tinggi layar; pengguna dapat menarik gagang ke
+ * atas untuk memperbesar hingga batas aman tanpa menutup seluruh kanvas.
+ */
+@Composable
+private fun EditorBottomPanelFrame(
+    title: String,
+    isCollapsed: Boolean,
+    onToggleCollapse: () -> Unit,
+    modifier: Modifier = Modifier,
+    headerActions: @Composable RowScope.() -> Unit = {},
+    content: @Composable () -> Unit
+) {
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val defaultHeight = screenHeight * Dimens.editorPanelDefaultHeightFraction
+    val maxHeight = minOf(
+        screenHeight * Dimens.editorPanelMaxHeightFraction,
+        (screenHeight - Dimens.editorPanelChromeReserve).coerceAtLeast(defaultHeight)
+    ).coerceAtLeast(defaultHeight)
+    val minHeight = minOf(Dimens.editorPanelMinHeight, defaultHeight)
+    var heightOverride by remember { mutableStateOf<Dp?>(null) }
+    val currentHeight = (heightOverride ?: defaultHeight).coerceIn(minHeight, maxHeight)
+    val density = LocalDensity.current
+    val dragState = rememberDraggableState { deltaPx ->
+        val deltaDp = with(density) { deltaPx.toDp() }
+        val base = heightOverride ?: defaultHeight
+        heightOverride = (base - deltaDp).coerceIn(minHeight, maxHeight)
+    }
+    val dragHandleDescription = stringResource(R.string.editor_panel_drag_handle)
+    val collapseDescription = stringResource(
+        if (isCollapsed) R.string.editor_panel_expand else R.string.editor_panel_collapse
+    )
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        tonalElevation = Dimens.editorPanelElevation,
+        shape = RoundedCornerShape(
+            topStart = Dimens.editorPanelCorner,
+            topEnd = Dimens.editorPanelCorner
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (isCollapsed) Modifier else Modifier.height(currentHeight))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (isCollapsed) Modifier else Modifier.fillMaxHeight())
+        ) {
+            val handleModifier = if (isCollapsed) {
+                Modifier
+            } else {
+                Modifier
+                    .draggable(
+                        state = dragState,
+                        orientation = Orientation.Vertical
+                    )
+                    .semantics { contentDescription = dragHandleDescription }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(Dimens.editorPanelHandleTouchHeight)
+                    .then(handleModifier),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    shape = CircleShape,
+                    modifier = Modifier.size(
+                        width = Dimens.editorPanelHandleWidth,
+                        height = Dimens.editorPanelHandleHeight
+                    )
+                ) {}
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = Dimens.touchTarget)
+                    .padding(start = Spacing.md),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                headerActions()
+                IconButton(onClick = onToggleCollapse) {
+                    Icon(
+                        if (isCollapsed) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = collapseDescription,
+                        modifier = Modifier.size(Dimens.editorPanelHeaderIcon)
+                    )
+                }
+            }
+            if (!isCollapsed) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun EditorBottomBar(
     activePanel: EditorPanel,
@@ -3314,36 +3536,36 @@ fun EditorBottomBar(
             NavigationBarItem(
             selected = activePanel == EditorPanel.ERASE || activePanel == EditorPanel.MASK || activePanel == EditorPanel.INPAINT,
             onClick = { onPanelSelect(EditorPanel.ERASE) },
-            icon = { Icon(Icons.Default.CleaningServices, contentDescription = "Erase") },
-            label = { Text("Erase", maxLines = 1) },
+            icon = { Icon(Icons.Default.CleaningServices, contentDescription = stringResource(R.string.editor_panel_erase)) },
+            label = { Text(stringResource(R.string.editor_panel_erase), maxLines = 1) },
             modifier = Modifier.widthIn(min = 60.dp)
         )
         NavigationBarItem(
             selected = activePanel == EditorPanel.TEXT,
             onClick = { onPanelSelect(EditorPanel.TEXT) },
-            icon = { Icon(Icons.Default.TextFields, contentDescription = "Text") },
-            label = { Text("Text", maxLines = 1) },
+            icon = { Icon(Icons.Default.TextFields, contentDescription = stringResource(R.string.editor_panel_text)) },
+            label = { Text(stringResource(R.string.editor_panel_text), maxLines = 1) },
             modifier = Modifier.widthIn(min = 60.dp)
         )
         NavigationBarItem(
             selected = activePanel == EditorPanel.EFFECT,
             onClick = { onPanelSelect(EditorPanel.EFFECT) },
-            icon = { Icon(Icons.Default.AutoAwesome, contentDescription = "Effect") },
-            label = { Text("Effect", maxLines = 1) },
+            icon = { Icon(Icons.Default.AutoAwesome, contentDescription = stringResource(R.string.editor_panel_effect)) },
+            label = { Text(stringResource(R.string.editor_panel_effect), maxLines = 1) },
             modifier = Modifier.widthIn(min = 60.dp)
         )
         NavigationBarItem(
             selected = activePanel == EditorPanel.FONT,
             onClick = { onPanelSelect(EditorPanel.FONT) },
-            icon = { Icon(Icons.Default.FontDownload, contentDescription = "Font") },
-            label = { Text("Font", maxLines = 1) },
+            icon = { Icon(Icons.Default.FontDownload, contentDescription = stringResource(R.string.editor_panel_font)) },
+            label = { Text(stringResource(R.string.editor_panel_font), maxLines = 1) },
             modifier = Modifier.widthIn(min = 60.dp)
         )
         NavigationBarItem(
             selected = activePanel == EditorPanel.STYLE,
             onClick = { onPanelSelect(EditorPanel.STYLE) },
-            icon = { Icon(Icons.Default.Style, contentDescription = "Style") },
-            label = { Text("Style", maxLines = 1) },
+            icon = { Icon(Icons.Default.Style, contentDescription = stringResource(R.string.editor_panel_style)) },
+            label = { Text(stringResource(R.string.editor_panel_style), maxLines = 1) },
             modifier = Modifier.widthIn(min = 60.dp)
         )
         }
@@ -3373,60 +3595,17 @@ fun EraseToolPanel(
     isCollapsed: Boolean = false,
     onToggleCollapse: () -> Unit = {}
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (isCollapsed) Modifier.heightIn(max = 120.dp) else Modifier.height(290.dp))
+    EditorBottomPanelFrame(
+        title = stringResource(R.string.editor_panel_erase),
+        isCollapsed = isCollapsed,
+        onToggleCollapse = onToggleCollapse
     ) {
         Column(
             modifier = Modifier
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .fillMaxSize()
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm)
                 .verticalScroll(rememberScrollState())
         ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    shape = CircleShape,
-                    modifier = Modifier.size(width = 36.dp, height = 4.dp)
-                ) {}
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Erase",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (!isCollapsed) {
-                        Text(
-                            text = "Seleksi area, lalu hapus.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = onToggleCollapse,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                        Icon(
-                            if (isCollapsed) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isCollapsed) "Expand panel" else "Minimize panel",
-                            modifier = Modifier.size(22.dp)
-                        )
-                }
-            }
-            if (!isCollapsed) {
             Spacer(modifier = Modifier.height(2.dp))
 
             SectionCard(title = "Alat Seleksi") {
@@ -3615,7 +3794,6 @@ fun EraseToolPanel(
                     )
                 }
             }
-            }
         }
     }
 }
@@ -3688,52 +3866,18 @@ fun TextToolPanel(
         mutableStateOf(defaultShape)
     }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 320.dp)
+    EditorBottomPanelFrame(
+        title = stringResource(R.string.editor_panel_text),
+        isCollapsed = isCollapsed,
+        onToggleCollapse = onToggleCollapse
     ) {
         Column(
             modifier = Modifier
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .fillMaxSize()
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    shape = CircleShape,
-                    modifier = Modifier.size(width = 36.dp, height = 4.dp)
-                ) {}
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Text",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                IconButton(
-                    onClick = onToggleCollapse,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                        Icon(
-                            if (isCollapsed) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isCollapsed) "Expand panel" else "Minimize panel",
-                            modifier = Modifier.size(22.dp)
-                        )
-                }
-            }
-            if (!isCollapsed) {
             SectionCard(title = "Content") {
             OutlinedTextField(
                 value = fieldValue,
@@ -4126,7 +4270,6 @@ fun TextToolPanel(
                 }
             }
             }
-            }
         }
     }
 }
@@ -4425,53 +4568,18 @@ fun EffectToolPanel(
         }
     }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 340.dp)
-            .animateContentSize()
+    EditorBottomPanelFrame(
+        title = stringResource(R.string.editor_panel_effect),
+        isCollapsed = isCollapsed,
+        onToggleCollapse = onToggleCollapse
     ) {
         Column(
             modifier = Modifier
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .fillMaxSize()
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    shape = CircleShape,
-                    modifier = Modifier.size(width = 36.dp, height = 4.dp)
-                ) {}
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Effect",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                IconButton(
-                    onClick = onToggleCollapse,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                        Icon(
-                            if (isCollapsed) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isCollapsed) "Expand panel" else "Minimize panel",
-                            modifier = Modifier.size(22.dp)
-                        )
-                }
-            }
-            if (!isCollapsed) {
             if (selectedLayer == null) {
                 Text(
                     text = "Pilih layer untuk mengatur efek.",
@@ -5780,7 +5888,6 @@ fun EffectToolPanel(
                     }
                 }
             }
-            }
         }
     }
 }
@@ -5803,79 +5910,29 @@ private fun ScriptPanel(
     isCollapsed: Boolean = false,
     onToggleCollapse: () -> Unit = {}
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 284.dp)
+    EditorBottomPanelFrame(
+        title = stringResource(R.string.editor_panel_script),
+        isCollapsed = isCollapsed,
+        onToggleCollapse = onToggleCollapse,
+        headerActions = {
+            if (scriptQueue != null) {
+                IconButton(onClick = onLoadScriptFile) {
+                    Icon(
+                        Icons.Default.FolderOpen,
+                        contentDescription = stringResource(R.string.editor_panel_script_change_file),
+                        modifier = Modifier.size(Dimens.editorPanelHeaderIcon)
+                    )
+                }
+            }
+        }
     ) {
         Column(
             modifier = Modifier
-                .padding(horizontal = 10.dp, vertical = 6.dp)
+                .fillMaxSize()
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    shape = CircleShape,
-                    modifier = Modifier.size(width = 36.dp, height = 4.dp)
-                ) {}
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = "Script",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    if (scriptQueue != null) {
-                        Text(
-                            text = scriptQueue.fileName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                if (scriptQueue != null) {
-                    IconButton(
-                        onClick = onLoadScriptFile,
-                        modifier = Modifier.size(28.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.FolderOpen,
-                            contentDescription = "Ganti file",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-                IconButton(
-                    onClick = onToggleCollapse,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                        Icon(
-                            if (isCollapsed) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isCollapsed) "Expand panel" else "Minimize panel",
-                            modifier = Modifier.size(22.dp)
-                        )
-                }
-            }
-            if (!isCollapsed) {
             val q = scriptQueue
             if (q == null) {
                 SectionCard(title = "Queue") {
@@ -6051,7 +6108,6 @@ private fun ScriptPanel(
                     }
                 }
             }
-            }
         }
     }
 }
@@ -6072,48 +6128,17 @@ fun LayersToolPanel(
     isCollapsed: Boolean = false,
     onToggleCollapse: () -> Unit = {}
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        modifier = Modifier.fillMaxWidth().then(if (isCollapsed) Modifier.heightIn(max = 120.dp) else Modifier.height(280.dp))
+    EditorBottomPanelFrame(
+        title = stringResource(R.string.editor_panel_layers),
+        isCollapsed = isCollapsed,
+        onToggleCollapse = onToggleCollapse
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    shape = CircleShape,
-                    modifier = Modifier.size(width = 36.dp, height = 4.dp)
-                ) {}
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Layers",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                IconButton(
-                    onClick = onToggleCollapse,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                        Icon(
-                            if (isCollapsed) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isCollapsed) "Expand panel" else "Minimize panel",
-                            modifier = Modifier.size(22.dp)
-                        )
-                }
-            }
-            if (!isCollapsed) {
             // Daftar layer mengisi sisa ruang panel. Slider opasitas yang
             // dulu menumpang di sini dibuang: duplikat Effect -> Opacity dan
             // penyebab utama daftar layer tergencet (hanya Latar terlihat).
@@ -6297,7 +6322,6 @@ fun LayersToolPanel(
                     }
                 }
             }
-            }
         }
     }
 }
@@ -6346,52 +6370,18 @@ fun FontToolPanel(
         list
     }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 300.dp)
+    EditorBottomPanelFrame(
+        title = stringResource(R.string.editor_panel_font),
+        isCollapsed = isCollapsed,
+        onToggleCollapse = onToggleCollapse
     ) {
         Column(
             modifier = Modifier
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .fillMaxSize()
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    shape = CircleShape,
-                    modifier = Modifier.size(width = 36.dp, height = 4.dp)
-                ) {}
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Font",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                IconButton(
-                    onClick = onToggleCollapse,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                        Icon(
-                            if (isCollapsed) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isCollapsed) "Expand panel" else "Minimize panel",
-                            modifier = Modifier.size(22.dp)
-                        )
-                }
-            }
-            if (!isCollapsed) {
             SectionCard(title = "Search") {
             OutlinedTextField(
                 value = searchQuery,
@@ -6543,7 +6533,6 @@ fun FontToolPanel(
                 Text("Reset jarak")
             }
             }
-            }
 
         }
     }
@@ -6564,52 +6553,18 @@ fun StylePresetPanel(
 ) {
     var presetName by remember { mutableStateOf("") }
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 300.dp)
+    EditorBottomPanelFrame(
+        title = stringResource(R.string.editor_panel_style),
+        isCollapsed = isCollapsed,
+        onToggleCollapse = onToggleCollapse
     ) {
         Column(
             modifier = Modifier
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .fillMaxSize()
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
         ) {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    shape = CircleShape,
-                    modifier = Modifier.size(width = 36.dp, height = 4.dp)
-                ) {}
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Style",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                IconButton(
-                    onClick = onToggleCollapse,
-                    modifier = Modifier.size(28.dp)
-                ) {
-                        Icon(
-                            if (isCollapsed) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                            contentDescription = if (isCollapsed) "Expand panel" else "Minimize panel",
-                            modifier = Modifier.size(22.dp)
-                        )
-                }
-            }
-            if (!isCollapsed) {
             SectionCard(title = "Save") {
             if (onDeleteAllBuiltIns != null && presets.any { it.isBuiltIn }) {
                 TextButton(
@@ -6712,7 +6667,6 @@ fun StylePresetPanel(
                         }
                     }
                 }
-            }
             }
         }
     }
