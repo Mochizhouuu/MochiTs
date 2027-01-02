@@ -57,4 +57,7 @@ object Dimens {
     val editorSheetProgressHeight = 4.dp
     val editorSheetColorDot = 28.dp
     val editorSheetSizeValueWidth = 28.dp
+    // Text word-style controls
+    val editorFontMenuMaxHeight = 280.dp
+    val editorTextFontInlineMinWidth = 400.dp
 }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import android.provider.OpenableColumns
+import android.view.ViewTreeObserver
 import android.widget.Toast
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -76,6 +77,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -104,6 +107,12 @@ import kotlin.math.roundToInt
 private enum class TextHandleType {
     RESIZE, ROTATE, DELETE, STRETCH_V, STRETCH_H, BODY_MOVE
 }
+
+/**
+ * Fraction of the window height treated as the soft keyboard when the
+ * platform consumes IME insets (decor-fits-system-windows mode).
+ */
+private const val KEYBOARD_HEIGHT_FRACTION = 0.15f
 
 /** Batas ukuran huruf, dipakai slider dan handle resize agar konsisten. */
 private const val MIN_FONT_SIZE = 8f
@@ -1049,7 +1058,7 @@ val imageEffectRevision by viewModel.imageEffectRevision.collectAsState()
                     else -> {}
                 }
 
-                EditorBottomBar(
+                EditorBottomBarAutoHide(
                     activePanel = activePanel,
                     onPanelSelect = { viewModel.setActivePanel(it) }
                 )
@@ -3544,6 +3553,44 @@ private fun EditorBottomPanelFrame(
 }
 
 @Composable
+private fun EditorBottomBarAutoHide(
+    activePanel: EditorPanel,
+    onPanelSelect: (EditorPanel) -> Unit
+) {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    // Official inset path (edge-to-edge / platforms that report IME insets).
+    val imeByInsets = WindowInsets.ime.getBottom(density) > 0
+    // Fallback for decor-fit windows with adjustResize: the content view
+    // shrinks by the keyboard height while the configuration stays full size.
+    var imeByWindowShrink by remember { mutableStateOf(false) }
+    DisposableEffect(view, configuration.screenHeightDp, density) {
+        val rootView = view.rootView
+        val expectedHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
+        fun updateShrink() {
+            val currentHeight = view.height
+            imeByWindowShrink = expectedHeightPx > 0f &&
+                currentHeight > 0 &&
+                expectedHeightPx - currentHeight >
+                expectedHeightPx * KEYBOARD_HEIGHT_FRACTION
+        }
+        updateShrink()
+        val listener = ViewTreeObserver.OnGlobalLayoutListener { updateShrink() }
+        rootView.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        onDispose {
+            rootView.viewTreeObserver.removeOnGlobalLayoutListener(listener)
+        }
+    }
+    if (!imeByInsets && !imeByWindowShrink) {
+        EditorBottomBar(
+            activePanel = activePanel,
+            onPanelSelect = onPanelSelect
+        )
+    }
+}
+
+@Composable
 fun EditorBottomBar(
     activePanel: EditorPanel,
     onPanelSelect: (EditorPanel) -> Unit
@@ -4137,6 +4184,7 @@ fun TextToolPanel(
         mutableStateOf(TextFieldValue(selectedLayer?.text ?: ""))
     }
     val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
     // Tracks which layer already banked its session snapshot. Reset on external
     // changes (undo, layer switch) so the next keystroke snapshots again.
     var editSnapshotLayerId by remember { mutableStateOf<String?>(null) }
@@ -4189,6 +4237,32 @@ fun TextToolPanel(
         spanSnapshotKey = null
     }
     val editingWord = snappedRange != null && selectedLayer != null
+    // Hiding on entering word mode keeps focus and the selection intact so
+    // the word-style panel stays visible. The effect is keyed only on the
+    // boolean, not the range, so dragging selection handles never re-triggers
+    // hide/show and the keyboard does not flicker.
+    LaunchedEffect(editingWord) {
+        if (editingWord) {
+            keyboardController?.hide()
+        }
+    }
+
+    val fontCustomTag = stringResource(R.string.editor_text_font_custom)
+    val fontBuiltinTag = stringResource(R.string.editor_text_font_builtin)
+    val fontLabelFormat = stringResource(R.string.editor_text_font_label_with_suffix)
+    val fontEntries = remember(
+        allFonts,
+        fontCustomTag,
+        fontBuiltinTag,
+        fontLabelFormat
+    ) {
+        buildFontMenuEntries(
+            fonts = allFonts,
+            customTag = fontCustomTag,
+            builtInTag = fontBuiltinTag,
+            labelFormat = fontLabelFormat
+        )
+    }
 
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val sheetMaxHeight = screenHeight * Dimens.editorPanelMaxHeightFraction
@@ -4413,186 +4487,105 @@ fun TextToolPanel(
                     )
                 }
 
-                // Satu baris: font dropdown + ukuran − 28 + + tebal/miring.
-                val fontNames = allFonts.map { it.name }.distinct()
-                val fontShown = if (fontNames.contains(effFontName)) {
-                    effFontName
-                } else {
-                    fontNames.firstOrNull().orEmpty()
+                val activeFontEntry = fontEntries.firstOrNull {
+                    it.font.name == effFontName
+                } ?: fontEntries.firstOrNull {
+                    it.font.name.equals(effFontName, ignoreCase = true)
+                } ?: fontEntries.firstOrNull()
+                val onPickFont: (FontItem) -> Unit = { font ->
+                    bankSpanSnapshot()
+                    onApplySpan?.invoke(s, e, font.name, null, null, null, false)
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (allFonts.isNotEmpty()) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            Surface(
-                                onClick = { fontPickerOpen = true },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .semantics { role = Role.Button },
-                                shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
-                                color = MaterialTheme.colorScheme.background,
-                                contentColor = MaterialTheme.colorScheme.onSurface
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
-                                        .padding(horizontal = Spacing.sm),
-                                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = fontShown,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Icon(
-                                        imageVector = if (fontPickerOpen) {
-                                            Icons.Default.KeyboardArrowUp
-                                        } else {
-                                            Icons.Default.KeyboardArrowDown
-                                        },
-                                        contentDescription = stringResource(R.string.editor_text_font_picker),
-                                        modifier = Modifier.size(Dimens.iconSmall)
-                                    )
-                                }
+                val onDecreaseSize: () -> Unit = {
+                    bankSpanSnapshot()
+                    onApplySpan?.invoke(
+                        s, e, null, null,
+                        (effFontSize - 2f).coerceAtLeast(10f), null, false
+                    )
+                }
+                val onIncreaseSize: () -> Unit = {
+                    bankSpanSnapshot()
+                    onApplySpan?.invoke(
+                        s, e, null, null,
+                        (effFontSize + 2f).coerceAtMost(300f), null, false
+                    )
+                }
+                val onToggleBold: () -> Unit = {
+                    bankSpanSnapshot()
+                    val next = when (effFontStyle) {
+                        "Bold" -> "Regular"
+                        "BoldItalic" -> "Italic"
+                        "Italic" -> "BoldItalic"
+                        else -> "Bold"
+                    }
+                    onApplySpan?.invoke(s, e, null, next, null, null, false)
+                }
+                val onToggleItalic: () -> Unit = {
+                    bankSpanSnapshot()
+                    val next = when (effFontStyle) {
+                        "Italic" -> "Regular"
+                        "BoldItalic" -> "Bold"
+                        "Bold" -> "BoldItalic"
+                        else -> "Italic"
+                    }
+                    onApplySpan?.invoke(s, e, null, next, null, null, false)
+                }
+
+                // Compact rows keep font + size + B/I inline when there is room.
+                // On narrow widths (360dp phones) the font picker moves to its
+                // own full-width row so its name is not truncated.
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val stackFontRow = maxWidth < Dimens.editorTextFontInlineMinWidth
+                    if (stackFontRow) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+                        ) {
+                            if (activeFontEntry != null) {
+                                SheetFontPicker(
+                                    entries = fontEntries,
+                                    activeEntry = activeFontEntry,
+                                    expanded = fontPickerOpen,
+                                    onExpandedChange = { fontPickerOpen = it },
+                                    onPick = onPickFont,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
-                            DropdownMenu(
-                                expanded = fontPickerOpen,
-                                onDismissRequest = { fontPickerOpen = false }
-                            ) {
-                                for (f in allFonts) {
-                                    val isSel = f.name == fontShown
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = f.name,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        },
-                                        leadingIcon = if (isSel) {
-                                            {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = stringResource(
-                                                        R.string.editor_text_font_selected
-                                                    ),
-                                                    modifier = Modifier.size(Dimens.iconSmall)
-                                                )
-                                            }
-                                        } else {
-                                            null
-                                        },
-                                        onClick = {
-                                            bankSpanSnapshot()
-                                            onApplySpan?.invoke(s, e, f.name, null, null, null, false)
-                                            fontPickerOpen = false
-                                        }
-                                    )
-                                }
-                            }
+                            SheetWordSizeStyleControls(
+                                fontSize = effFontSize,
+                                fontStyle = effFontStyle,
+                                onDecreaseSize = onDecreaseSize,
+                                onIncreaseSize = onIncreaseSize,
+                                onToggleBold = onToggleBold,
+                                onToggleItalic = onToggleItalic,
+                                modifier = Modifier.align(Alignment.End)
+                            )
                         }
                     } else {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                    SheetSegmentedGroup {
-                        SheetSegment(
-                            onClick = {
-                                bankSpanSnapshot()
-                                onApplySpan?.invoke(
-                                    s, e, null, null,
-                                    (effFontSize - 2f).coerceAtLeast(10f), null, false
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (activeFontEntry != null) {
+                                SheetFontPicker(
+                                    entries = fontEntries,
+                                    activeEntry = activeFontEntry,
+                                    expanded = fontPickerOpen,
+                                    onExpandedChange = { fontPickerOpen = it },
+                                    onPick = onPickFont,
+                                    modifier = Modifier.weight(1f)
                                 )
+                            } else {
+                                Spacer(modifier = Modifier.weight(1f))
                             }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Remove,
-                                contentDescription = stringResource(R.string.editor_text_size_smaller),
-                                modifier = Modifier.size(Dimens.iconSmall)
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
-                                .widthIn(min = Dimens.editorSheetSizeValueWidth),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = effFontSize.toInt().toString(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        SheetSegment(
-                            onClick = {
-                                bankSpanSnapshot()
-                                onApplySpan?.invoke(
-                                    s, e, null, null,
-                                    (effFontSize + 2f).coerceAtMost(300f), null, false
-                                )
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = stringResource(R.string.editor_text_size_larger),
-                                modifier = Modifier.size(Dimens.iconSmall)
-                            )
-                        }
-                    }
-                    SheetSegmentedGroup {
-                        SheetSegment(
-                            isSelected = effFontStyle == "Bold" || effFontStyle == "BoldItalic",
-                            description = stringResource(R.string.editor_text_bold_desc),
-                            onClick = {
-                                bankSpanSnapshot()
-                                val next = when (effFontStyle) {
-                                    "Bold" -> "Regular"
-                                    "BoldItalic" -> "Italic"
-                                    "Italic" -> "BoldItalic"
-                                    else -> "Bold"
-                                }
-                                onApplySpan?.invoke(s, e, null, next, null, null, false)
-                            }
-                        ) {
-                            Text(
-                                text = stringResource(R.string.editor_text_bold),
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        SheetSegment(
-                            isSelected = effFontStyle == "Italic" || effFontStyle == "BoldItalic",
-                            description = stringResource(R.string.editor_text_italic_desc),
-                            onClick = {
-                                bankSpanSnapshot()
-                                val next = when (effFontStyle) {
-                                    "Italic" -> "Regular"
-                                    "BoldItalic" -> "Bold"
-                                    "Bold" -> "BoldItalic"
-                                    else -> "Italic"
-                                }
-                                onApplySpan?.invoke(s, e, null, next, null, null, false)
-                            }
-                        ) {
-                            Text(
-                                text = stringResource(R.string.editor_text_italic),
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontStyle = FontStyle.Italic
-                                ),
-                                maxLines = 1,
-                                softWrap = false
+                            SheetWordSizeStyleControls(
+                                fontSize = effFontSize,
+                                fontStyle = effFontStyle,
+                                onDecreaseSize = onDecreaseSize,
+                                onIncreaseSize = onIncreaseSize,
+                                onToggleBold = onToggleBold,
+                                onToggleItalic = onToggleItalic
                             )
                         }
                     }
@@ -4757,6 +4750,251 @@ fun TextToolPanel(
                 enabled = primaryEnabled,
                 onClick = onPrimaryAction
             )
+        }
+    }
+}
+
+private data class FontMenuEntry(
+    val font: FontItem,
+    val label: String
+)
+
+private fun fontFileExtension(font: FontItem): String {
+    val path = font.filePath ?: font.assetPath ?: return ""
+    val fileName = path.substringAfterLast('/').substringAfterLast('\\')
+    if (!fileName.contains('.')) return ""
+    return fileName.substringAfterLast('.').uppercase(java.util.Locale.ROOT)
+}
+
+private fun hasDuplicateStrings(values: List<String>): Boolean {
+    val seen = mutableSetOf<String>()
+    return values.any { !seen.add(it) }
+}
+
+/**
+ * Builds dropdown entries with unique labels. Duplicate display names from
+ * different files are disambiguated by source (custom/built-in), file
+ * extension, then a numeric suffix when files still collide.
+ */
+private fun buildFontMenuEntries(
+    fonts: List<FontItem>,
+    customTag: String,
+    builtInTag: String,
+    labelFormat: String
+): List<FontMenuEntry> {
+    val uniqueFonts = fonts.distinct()
+    val entries = mutableListOf<FontMenuEntry>()
+    val groups = uniqueFonts.groupBy { it.name.trim().lowercase(java.util.Locale.ROOT) }
+    for (group in groups.values) {
+        if (group.size == 1) {
+            entries += FontMenuEntry(group[0], group[0].name)
+            continue
+        }
+        val hasCustom = group.any { it.isCustom }
+        val hasBuiltIn = group.any { !it.isCustom }
+        val tags = group.map { font ->
+            when {
+                hasCustom && hasBuiltIn -> if (font.isCustom) customTag else builtInTag
+                hasCustom -> customTag
+                else -> ""
+            }
+        }.toMutableList()
+        if (hasDuplicateStrings(tags)) {
+            for (i in group.indices) {
+                val ext = fontFileExtension(group[i])
+                if (ext.isNotEmpty() && !tags[i].contains(ext)) {
+                    tags[i] = listOf(tags[i], ext)
+                        .filter { it.isNotEmpty() }
+                        .joinToString(" ")
+                }
+            }
+        }
+        if (hasDuplicateStrings(tags)) {
+            val seen = mutableMapOf<String, Int>()
+            for (i in group.indices) {
+                val base = if (tags[i].isEmpty()) group[i].name else tags[i]
+                val count = (seen[base] ?: 0) + 1
+                seen[base] = count
+                tags[i] = if (count == 1) base else "$base $count"
+            }
+        }
+        group.forEachIndexed { index, font ->
+            val tag = tags[index]
+            val label = if (tag.isEmpty()) {
+                font.name
+            } else {
+                String.format(
+                    java.util.Locale.getDefault(),
+                    labelFormat,
+                    font.name,
+                    tag
+                )
+            }
+            entries += FontMenuEntry(font, label)
+        }
+    }
+    return entries
+}
+
+@Composable
+private fun SheetFontPicker(
+    entries: List<FontMenuEntry>,
+    activeEntry: FontMenuEntry,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onPick: (FontItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        Surface(
+            onClick = { onExpandedChange(true) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { role = Role.Button },
+            shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
+                    .padding(horizontal = Spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = activeEntry.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Default.KeyboardArrowUp
+                    } else {
+                        Icons.Default.KeyboardArrowDown
+                    },
+                    contentDescription = stringResource(R.string.editor_text_font_picker),
+                    modifier = Modifier.size(Dimens.iconSmall)
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { onExpandedChange(false) },
+            modifier = Modifier.heightIn(max = Dimens.editorFontMenuMaxHeight)
+        ) {
+            entries.forEach { entry ->
+                val isSelected = entry === activeEntry
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = entry.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = stringResource(
+                                    R.string.editor_text_font_selected
+                                ),
+                                modifier = Modifier.size(Dimens.iconSmall)
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.semantics { selected = isSelected },
+                    onClick = {
+                        onPick(entry.font)
+                        onExpandedChange(false)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetWordSizeStyleControls(
+    fontSize: Float,
+    fontStyle: String,
+    onDecreaseSize: () -> Unit,
+    onIncreaseSize: () -> Unit,
+    onToggleBold: () -> Unit,
+    onToggleItalic: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SheetSegmentedGroup {
+            SheetSegment(onClick = onDecreaseSize) {
+                Icon(
+                    imageVector = Icons.Default.Remove,
+                    contentDescription = stringResource(R.string.editor_text_size_smaller),
+                    modifier = Modifier.size(Dimens.iconSmall)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
+                    .widthIn(min = Dimens.editorSheetSizeValueWidth),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = fontSize.toInt().toString(),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            SheetSegment(onClick = onIncreaseSize) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = stringResource(R.string.editor_text_size_larger),
+                    modifier = Modifier.size(Dimens.iconSmall)
+                )
+            }
+        }
+        SheetSegmentedGroup {
+            SheetSegment(
+                isSelected = fontStyle == "Bold" || fontStyle == "BoldItalic",
+                description = stringResource(R.string.editor_text_bold_desc),
+                onClick = onToggleBold
+            ) {
+                Text(
+                    text = stringResource(R.string.editor_text_bold),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.Bold
+                    ),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            SheetSegment(
+                isSelected = fontStyle == "Italic" || fontStyle == "BoldItalic",
+                description = stringResource(R.string.editor_text_italic_desc),
+                onClick = onToggleItalic
+            ) {
+                Text(
+                    text = stringResource(R.string.editor_text_italic),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontStyle = FontStyle.Italic
+                    ),
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
         }
     }
 }

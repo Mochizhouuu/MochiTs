@@ -243,6 +243,9 @@
     <string name="editor_text_color_preset">Warna %1$s</string>
     <string name="editor_text_font_picker">Pilih font</string>
     <string name="editor_text_font_selected">Font terpilih</string>
+    <string name="editor_text_font_label_with_suffix">%1$s (%2$s)</string>
+    <string name="editor_text_font_custom">Kustom</string>
+    <string name="editor_text_font_builtin">Bawaan</string>
     <string name="editor_text_size_smaller">Kecilkan ukuran huruf</string>
     <string name="editor_text_size_larger">Besarkan ukuran huruf</string>
     <string name="editor_text_bold">B</string>
