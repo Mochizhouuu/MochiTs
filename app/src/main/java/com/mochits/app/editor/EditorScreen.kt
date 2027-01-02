@@ -473,6 +473,7 @@ fun EditorScreen(
     val isDownloadingLaMaModel by viewModel.isDownloadingLaMaModel.collectAsState()
     val lamaDownloadProgress by viewModel.lamaDownloadProgress.collectAsState()
     val userMessage by viewModel.userMessage.collectAsState()
+    val historyRevision by viewModel.historyRevision.collectAsState()
 val defaultTextStyle by viewModel.defaultTextStyle.collectAsState()
 val defaultTextShape by viewModel.defaultTextShape.collectAsState()
 val stylePresets by viewModel.stylePresets.collectAsState()
@@ -906,6 +907,7 @@ val imageEffectRevision by viewModel.imageEffectRevision.collectAsState()
                         onUpdateTextContent = { text -> viewModel.updateSelectedTextContent(text, saveUndo = false) },
                         onEditStart = { viewModel.saveUndoSnapshot() },
                         onRequestAutosave = { viewModel.autoSave() },
+                        historyRevision = historyRevision,
                         onUpdateStyle = { style, saveUndo -> viewModel.updateSelectedTextLayerStyle(style, saveUndo = saveUndo) },
                         onUpdateContainerShape = { shape -> viewModel.updateSelectedTextLayerContainerShape(shape) },
                         onCapitalizationTransform = { transformType -> viewModel.applyCapitalizationTransform(transformType) },
@@ -3818,6 +3820,9 @@ fun TextToolPanel(
     // Called on every keystroke; wire to a throttled autoSave() so typed text
     // is durable without creating undo steps.
     onRequestAutosave: (() -> Unit)? = null,
+    // Naik tiap undo/redo; dipakai membatalkan sesi ketik agar ketikan
+    // berikutnya membuat titik undo baru + mengosongkan redoStack.
+    historyRevision: Int = 0,
     // Rich text fase 1: daftar font untuk toolbar kata.
     allFonts: List<FontItem> = emptyList(),
     // Terapkan gaya kata [s, e): null = ikut layer. Wire ke applySpanStyle.
@@ -3846,6 +3851,14 @@ fun TextToolPanel(
             editSnapshotLayerId = null
             spanSnapshotKey = null
         }
+    }
+
+    // Navigasi histori (undo/redo) membatalkan sesi ketik, bahkan bila teks
+    // layer terpilih tidak berubah — ketikan berikutnya harus membuat titik
+    // undo baru dan mengosongkan redoStack.
+    LaunchedEffect(historyRevision) {
+        editSnapshotLayerId = null
+        spanSnapshotKey = null
     }
 
     LaunchedEffect(autoFocus, selectedLayer?.id) {

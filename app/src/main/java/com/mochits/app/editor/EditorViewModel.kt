@@ -627,6 +627,15 @@ data class HistoryManifest(
 
     val historyEntries = MutableStateFlow<List<HistoryEntry>>(emptyList())
 
+    /**
+     * Naik setiap navigasi histori (undo/redo). Dipakai panel Text untuk
+     * membatalkan sesi ketik (`editSnapshotLayerId`/`spanSnapshotKey`) agar
+     * ketikan berikutnya membuat titik undo baru dan mengosongkan redoStack —
+     * juga saat undo/redo tidak mengubah teks layer terpilih. Tidak naik saat
+     * [saveUndoSnapshot] (ketikan normal) agar satu sesi tetap satu snapshot.
+     */
+    val historyRevision = MutableStateFlow(0)
+
     /** Lompat ke entri histori dengan mengulang undo()/redo(). */
     fun jumpToHistory(entry: HistoryEntry) {
         val n = entry.steps.coerceAtLeast(1)
@@ -781,6 +790,7 @@ data class HistoryManifest(
         }
         restoreSnapshot(previousState)
         updateUndoRedoState()
+        historyRevision.value += 1
         autoSave()
     }
 
@@ -803,6 +813,7 @@ data class HistoryManifest(
         }
         restoreSnapshot(nextState)
         updateUndoRedoState()
+        historyRevision.value += 1
         autoSave()
     }
 
@@ -963,8 +974,14 @@ data class HistoryManifest(
         if (project.value == null) return
         pendingSaveJob?.cancel()
         pendingSaveJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            // Hanya delay yang boleh dibatalkan (mis. saat keluar, flush akan
+            // menulis state terbaru). Proses tulis sendiri NON-cancelable agar
+            // saveProjectInternal + syncHistoryToDisk tidak terpotong di tengah
+            // jalan — selaras dengan flushToDisk/flushBlocking.
             kotlinx.coroutines.delay(400)
-            saveNow()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                saveNow()
+            }
         }
     }
 

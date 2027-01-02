@@ -7,6 +7,7 @@ import com.mochits.app.model.Layer
 import com.mochits.app.model.TextStyleConfig
 import com.mochits.app.util.atomicReplace
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -170,11 +171,18 @@ class ProjectRepository @Inject constructor(
         entity
     }
 
-    /** @return true bila tersimpan; false + log bila DB gagal (B19). */
+    /**
+     * @return true bila tersimpan; false + log bila DB gagal (B19).
+     * [CancellationException] dilempar ulang (bukan ditelan jadi `false`) agar
+     * pembatalan autoSave tidak dilaporkan sebagai "gagal menyimpan ke database".
+     */
     suspend fun saveProject(project: ProjectEntity): Boolean {
         return try {
             projectDao.updateProject(project.copy(updatedAt = System.currentTimeMillis()))
             true
+        } catch (e: CancellationException) {
+            // Pembatalan coroutine bukan kegagalan DB; biarkan propagasi.
+            throw e
         } catch (e: Exception) {
             com.mochits.app.util.Logger.e("Gagal menyimpan proyek ${project.id}: ${e.message}", e)
             false

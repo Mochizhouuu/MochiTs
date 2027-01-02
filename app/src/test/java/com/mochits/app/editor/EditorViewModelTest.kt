@@ -1164,4 +1164,72 @@ class EditorViewModelTest {
             }
         }
     }
+
+    /**
+     * Reproduksi bug 2: teks diketik di panel Text, lalu keluar (flush sinkron
+     * seperti tombol back) dan masuk lagi (memuat ulang layersJson tersimpan).
+     * Teks harus tetap ada — bukan hilang.
+     *
+     * Langkah "masuk lagi" diwakili baca ulang `layersJson` dari DB +
+     * deserialisasi, persis apa yang dilakukan [EditorViewModel.loadProject]
+     * saat proyek dibuka lagi — tanpa bergantung pada dispatcher Main.
+     */
+    @Test
+    fun testTypedTextPersistsAfterLeaveAndReenter() = runBlocking {
+        // Pastikan state proyek tersedia (loadProject async) — ambil dari DB.
+        val proj = repository.getProject(createdProjectId)
+        assertNotNull("proyek harus ada di DB", proj)
+        viewModel.project.value = proj
+
+        // (1) Ketik seperti panel Text: update isi layer dengan saveUndo=false.
+        viewModel.addTextLayer("Awal")
+        val layerId = viewModel.selectedLayerId.value
+        assertNotNull(layerId)
+        viewModel.updateSelectedTextContent("Teks diketik baru", saveUndo = false)
+        val typedInMemory = (viewModel.layers.value.first { it.id == layerId } as Layer.TextLayer).text
+        assertEquals("teks in-memory setelah mengetik", "Teks diketik baru", typedInMemory)
+
+        // (2) Keluar proyek: flush sinkron (alur tombol back / BackHandler).
+        viewModel.flushBlocking()
+
+        // (3) Masuk lagi: baca ulang layersJson tersimpan + deserialisasi.
+        val stored = repository.getProject(createdProjectId)
+        assertNotNull("proyek harus masih ada setelah flush", stored)
+        val reloaded = viewModel.serializer.deserialize(stored!!.layersJson)
+        val reloadedText = reloaded.firstOrNull { it.id == layerId } as? Layer.TextLayer
+        assertNotNull("layer teks harus tersimpan ulang di layersJson", reloadedText)
+        assertEquals(
+            "teks yang diketik harus bertahan setelah keluar+masuk",
+            "Teks diketik baru",
+            reloadedText?.text
+        )
+    }
+
+    /**
+     * Bug 3: sinyal [EditorViewModel.historyRevision] dipakai panel Text untuk
+     * membatalkan sesi ketik. Kontraknya: naik hanya saat navigasi histori
+     * (undo/redo), BUKAN saat ketikan normal (saveUndoSnapshot), agar satu
+     * sesi ketik tetap menghasilkan satu titik undo.
+     */
+    @Test
+    fun testHistoryRevision_BumpsOnUndoRedoNotOnTyping() {
+        val revBase = viewModel.historyRevision.value
+        viewModel.addTextLayer("Awal")
+        val layerId = viewModel.selectedLayerId.value
+        assertNotNull(layerId)
+
+        // Ketikan normal (bank snapshot sesi) tidak boleh menaikkan revision.
+        viewModel.updateSelectedTextContent("B", saveUndo = false)
+        assertEquals("ketikan tidak boleh menaikkan historyRevision", revBase, viewModel.historyRevision.value)
+
+        // Navigasi histori (undo) menaikkan revision.
+        viewModel.undo()
+        val revAfterUndo = viewModel.historyRevision.value
+        assertTrue("undo harus menaikkan historyRevision", revAfterUndo > revBase)
+
+        // redo juga menaikkan revision.
+        viewModel.redo()
+        val revAfterRedo = viewModel.historyRevision.value
+        assertTrue("redo harus menaikkan historyRevision", revAfterRedo > revAfterUndo)
+    }
 }
