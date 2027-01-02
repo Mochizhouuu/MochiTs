@@ -202,4 +202,9 @@
     <string name="editor_panel_collapse">Ciutkan panel</string>
     <string name="editor_panel_drag_handle">Tarik untuk mengubah tinggi panel</string>
     <string name="editor_panel_script_change_file">Ganti file</string>
+    <string name="editor_panel_erase_run">Hapus Area Terpilih</string>
+    <string name="editor_panel_erase_idle">Seleksi Area Dulu</string>
+    <string name="editor_panel_erase_processing">Memproses...</string>
+    <string name="editor_panel_text_save">Simpan Perubahan</string>
+    <string name="editor_panel_text_add">Tambah Teks ke Kanvas</string>
 </resources>

@@ -71,12 +71,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -3403,7 +3406,8 @@ private fun SectionCard(
 
 /**
  * Bingkai bersama untuk semua panel bawah Editor: gagang tarik, kepala satu
- * baris tanpa keterangan, dan isi panel yang bisa digulir.
+ * baris ringkas, isi yang bisa digulir, dan (opsional) aksi utama yang
+ * menempel di dasar panel sehingga selalu terlihat tanpa scroll.
  *
  * Tinggi default dibatasi 35% tinggi layar; pengguna dapat menarik gagang ke
  * atas untuk memperbesar hingga batas aman tanpa menutup seluruh kanvas.
@@ -3415,6 +3419,7 @@ private fun EditorBottomPanelFrame(
     onToggleCollapse: () -> Unit,
     modifier: Modifier = Modifier,
     headerActions: @Composable RowScope.() -> Unit = {},
+    mainAction: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
@@ -3511,7 +3516,84 @@ private fun EditorBottomPanelFrame(
                 ) {
                     content()
                 }
+                // Aksi utama menempel di dasar panel: selalu terlihat tanpa
+                // scroll, dan ikut tertutup saat panel diciutkan.
+                mainAction?.let { action ->
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.md, vertical = Spacing.sm)
+                    ) {
+                        action()
+                    }
+                }
             }
+        }
+    }
+}
+
+/**
+ * Tombol aksi utama gaya Settings (bukan M3 Button pil): `Surface` + sudut
+ * `MaterialTheme.shapes.small` (8dp), tinggi visual 40dp, isi ikon + label
+ * `labelLarge`. dipakai aksi utama panel bawah (Hapus Area / Tambah Teks).
+ */
+@Composable
+private fun PanelPrimaryActionButton(
+    text: String,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    loading: Boolean = false
+) {
+    val active = enabled || loading
+    val containerColor = if (active) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    }
+    val contentColor = if (active) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+    Surface(
+        onClick = onClick,
+        enabled = enabled && !loading,
+        modifier = modifier.semantics { role = Role.Button },
+        shape = MaterialTheme.shapes.small,
+        color = containerColor,
+        contentColor = contentColor
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = Dimens.buttonCompact40)
+                .padding(horizontal = Spacing.md, vertical = Spacing.xxs),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(Dimens.iconSmall),
+                    strokeWidth = Dimens.progressStroke,
+                    color = contentColor
+                )
+                Spacer(modifier = Modifier.width(Spacing.xs))
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(Dimens.iconSmall)
+                )
+                Spacer(modifier = Modifier.width(Spacing.xs))
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -3600,7 +3682,22 @@ fun EraseToolPanel(
     EditorBottomPanelFrame(
         title = stringResource(R.string.editor_panel_erase),
         isCollapsed = isCollapsed,
-        onToggleCollapse = onToggleCollapse
+        onToggleCollapse = onToggleCollapse,
+        mainAction = {
+            PanelPrimaryActionButton(
+                text = stringResource(
+                    when {
+                        isProcessing -> R.string.editor_panel_erase_processing
+                        hasMask -> R.string.editor_panel_erase_run
+                        else -> R.string.editor_panel_erase_idle
+                    }
+                ),
+                onClick = onRunErase,
+                enabled = !isProcessing && !isDownloading && hasMask,
+                icon = Icons.Default.AutoFixHigh,
+                loading = isProcessing
+            )
+        }
     ) {
         Column(
             modifier = Modifier
@@ -3653,9 +3750,6 @@ fun EraseToolPanel(
 
                 Spacer(modifier = Modifier.height(2.dp))
 
-                // Tombol aksi utama diletakkan sebelum kartu Model/Strength
-                // agar "Hapus Area Terpilih" terlihat tanpa perlu scroll —
-                // panel yang penuh kartu membuat scroll terasa tidak enak.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -3678,22 +3772,6 @@ fun EraseToolPanel(
                         Icon(Icons.Default.Flip, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Invert Seleksi", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-                Button(
-                    onClick = onRunErase,
-                    enabled = !isProcessing && !isDownloading && hasMask,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                ) {
-                    if (isProcessing) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Memproses...")
-                    } else {
-                        Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (hasMask) "Hapus Area Terpilih" else "Seleksi Area Dulu")
                     }
                 }
 
@@ -3882,7 +3960,28 @@ fun TextToolPanel(
     EditorBottomPanelFrame(
         title = stringResource(R.string.editor_panel_text),
         isCollapsed = isCollapsed,
-        onToggleCollapse = onToggleCollapse
+        onToggleCollapse = onToggleCollapse,
+        mainAction = {
+            PanelPrimaryActionButton(
+                text = if (selectedLayer != null) {
+                    stringResource(R.string.editor_panel_text_save)
+                } else {
+                    stringResource(R.string.editor_panel_text_add)
+                },
+                onClick = {
+                    if (fieldValue.text.isNotBlank()) {
+                        if (selectedLayer != null) {
+                            onUpdateTextContent?.invoke(fieldValue.text)
+                        } else {
+                            onAddText(fieldValue.text, pendingShape)
+                            fieldValue = TextFieldValue("")
+                        }
+                    }
+                },
+                enabled = fieldValue.text.isNotBlank(),
+                icon = if (selectedLayer != null) Icons.Default.Check else Icons.Default.Add
+            )
+        }
     ) {
         Column(
             modifier = Modifier
@@ -4166,28 +4265,6 @@ fun TextToolPanel(
                         }
                     }
                 }
-            }
-            Button(
-                onClick = {
-                    if (fieldValue.text.isNotBlank()) {
-                        if (selectedLayer != null) {
-                            onUpdateTextContent?.invoke(fieldValue.text)
-                        } else {
-                            onAddText(fieldValue.text, pendingShape)
-                            fieldValue = TextFieldValue("")
-                        }
-                    }
-                },
-                enabled = fieldValue.text.isNotBlank(),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    if (selectedLayer != null) Icons.Default.Check else Icons.Default.Add,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(if (selectedLayer != null) "Simpan Perubahan" else "Tambah Teks ke Kanvas")
             }
             }
 

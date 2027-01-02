@@ -43,7 +43,7 @@ object Dimens {
     val editorPanelMinHeight = 140.dp
     val editorPanelCorner = 20.dp
     val editorPanelElevation = 6.dp
-    val editorPanelHandleTouchHeight = 28.dp
+    val editorPanelHandleTouchHeight = 20.dp
     val editorPanelHandleWidth = 36.dp
     val editorPanelHandleHeight = 4.dp
     val editorPanelHeaderIcon = 22.dp
