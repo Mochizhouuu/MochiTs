@@ -202,9 +202,24 @@
     <string name="editor_panel_collapse">Ciutkan panel</string>
     <string name="editor_panel_drag_handle">Tarik untuk mengubah tinggi panel</string>
     <string name="editor_panel_script_change_file">Ganti file</string>
-    <string name="editor_panel_erase_run">Hapus Area Terpilih</string>
-    <string name="editor_panel_erase_idle">Seleksi Area Dulu</string>
+    <string name="editor_panel_erase_run">Hapus area</string>
+    <string name="editor_panel_erase_idle">Pilih area dulu</string>
     <string name="editor_panel_erase_processing">Memproses...</string>
     <string name="editor_panel_text_save">Simpan Perubahan</string>
     <string name="editor_panel_text_add">Tambah Teks ke Kanvas</string>
+    <!-- Editor: Erase sheet -->
+    <string name="editor_erase_tool_brush">Kuas</string>
+    <string name="editor_erase_tool_eraser">Penghapus</string>
+    <string name="editor_erase_tool_lasso">Lasso</string>
+    <string name="editor_erase_tool_wand">Wand</string>
+    <string name="editor_erase_size">Ukuran</string>
+    <string name="editor_erase_tolerance">Toleransi</string>
+    <string name="editor_erase_expand">Perluas</string>
+    <string name="editor_erase_value_px">%1$d px</string>
+    <string name="editor_erase_value_percent">%1$d%%</string>
+    <string name="editor_erase_invert">Balik seleksi</string>
+    <string name="editor_erase_clear">Bersihkan seleksi</string>
+    <string name="editor_erase_model_telea">Telea</string>
+    <string name="editor_erase_model_lama">LaMa AI</string>
+    <string name="editor_erase_lama_downloading">Mengunduh LaMa %1$d%%</string>
 </resources>

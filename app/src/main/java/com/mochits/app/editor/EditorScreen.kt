@@ -80,6 +80,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -3405,9 +3406,11 @@ private fun SectionCard(
 }
 
 /**
- * Bingkai bersama untuk semua panel bawah Editor: gagang tarik, kepala satu
- * baris ringkas, isi yang bisa digulir, dan (opsional) aksi utama yang
- * menempel di dasar panel sehingga selalu terlihat tanpa scroll.
+ * Bingkai bersama untuk panel bawah Editor ber-height fraksi layar (Text,
+ * Effect, Font, Style, Layers, Script): gagang tarik, kepala satu baris
+ * ringkas, isi yang bisa digulir, dan (opsional) aksi utama yang menempel di
+ * dasar panel sehingga selalu terlihat tanpa scroll. Panel Erase memakai
+ * sheet wrap-content sendiri di [EraseToolPanel].
  *
  * Tinggi default dibatasi 35% tinggi layar; pengguna dapat menarik gagang ke
  * atas untuk memperbesar hingga batas aman tanpa menutup seluruh kanvas.
@@ -3535,7 +3538,7 @@ private fun EditorBottomPanelFrame(
 /**
  * Tombol aksi utama gaya Settings (bukan M3 Button pil): `Surface` + sudut
  * `MaterialTheme.shapes.small` (8dp), tinggi visual 40dp, isi ikon + label
- * `labelLarge`. dipakai aksi utama panel bawah (Hapus Area / Tambah Teks).
+ * `labelLarge`. Dipakai aksi utama panel Text (Tambah/Simpan Teks).
  */
 @Composable
 private fun PanelPrimaryActionButton(
@@ -3679,201 +3682,450 @@ fun EraseToolPanel(
     isCollapsed: Boolean = false,
     onToggleCollapse: () -> Unit = {}
 ) {
-    EditorBottomPanelFrame(
-        title = stringResource(R.string.editor_panel_erase),
-        isCollapsed = isCollapsed,
-        onToggleCollapse = onToggleCollapse,
-        mainAction = {
-            PanelPrimaryActionButton(
-                text = stringResource(
-                    when {
-                        isProcessing -> R.string.editor_panel_erase_processing
-                        hasMask -> R.string.editor_panel_erase_run
-                        else -> R.string.editor_panel_erase_idle
-                    }
-                ),
-                onClick = onRunErase,
-                enabled = !isProcessing && !isDownloading && hasMask,
-                icon = Icons.Default.AutoFixHigh,
-                loading = isProcessing
-            )
-        }
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = Spacing.md, vertical = Spacing.sm)
-                .verticalScroll(rememberScrollState())
-        ) {
-            Spacer(modifier = Modifier.height(2.dp))
+    val toggleDescription = stringResource(
+        if (isCollapsed) R.string.editor_panel_expand else R.string.editor_panel_collapse
+    )
+    val canRun = !isProcessing && !isDownloading && hasMask
+    // Local drag state: the expensive re-dilate runs only on release,
+    // keeping the slider smooth on big masks.
+    var localExpand by remember(magicWandExpand) { mutableFloatStateOf(magicWandExpand) }
 
-            SectionCard(title = "Alat Seleksi") {
-                Row(
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(
+            topStart = Dimens.editorSheetCorner,
+            topEnd = Dimens.editorSheetCorner
+        ),
+        shadowElevation = Dimens.editorPanelElevation,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Drag handle stays visible when collapsed; tap toggles the panel.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(Dimens.editorSheetHandleTouchHeight)
+                    .clickable(onClick = onToggleCollapse)
+                    .semantics {
+                        contentDescription = toggleDescription
+                        role = Role.Button
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    shape = CircleShape,
+                    modifier = Modifier.size(
+                        width = Dimens.editorPanelHandleWidth,
+                        height = Dimens.editorPanelHandleHeight
+                    )
+                ) {}
+            }
+
+            if (!isCollapsed) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(horizontal = Spacing.lg)
+                        .padding(bottom = Spacing.xxl),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
                 ) {
-                    listOf(
-                        MaskToolMode.BRUSH,
-                        MaskToolMode.ERASER,
-                        MaskToolMode.LASSO,
-                        MaskToolMode.MAGIC_WAND
-                    ).forEach { tool ->
-                        FilterChip(
-                            selected = mode == tool,
-                            onClick = { onModeSelected(tool) },
-                            label = {
+                    // Four equal-width selection tools.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xxs)
+                    ) {
+                        EraseToolButton(
+                            label = stringResource(R.string.editor_erase_tool_brush),
+                            icon = Icons.Default.Brush,
+                            isSelected = mode == MaskToolMode.BRUSH,
+                            onClick = { onModeSelected(MaskToolMode.BRUSH) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        EraseToolButton(
+                            label = stringResource(R.string.editor_erase_tool_eraser),
+                            icon = Icons.Default.AutoFixNormal,
+                            isSelected = mode == MaskToolMode.ERASER,
+                            onClick = { onModeSelected(MaskToolMode.ERASER) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        EraseToolButton(
+                            label = stringResource(R.string.editor_erase_tool_lasso),
+                            icon = Icons.Default.Gesture,
+                            isSelected = mode == MaskToolMode.LASSO,
+                            onClick = { onModeSelected(MaskToolMode.LASSO) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        EraseToolButton(
+                            label = stringResource(R.string.editor_erase_tool_wand),
+                            icon = Icons.Default.AutoFixHigh,
+                            isSelected = mode == MaskToolMode.MAGIC_WAND,
+                            onClick = { onModeSelected(MaskToolMode.MAGIC_WAND) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // Size (brush tools) or tolerance (magic wand) row.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (mode == MaskToolMode.MAGIC_WAND) {
+                                stringResource(R.string.editor_erase_tolerance)
+                            } else {
+                                stringResource(R.string.editor_erase_size)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (mode == MaskToolMode.MAGIC_WAND) {
+                            Slider(
+                                value = magicWandTolerance,
+                                onValueChange = onToleranceChange,
+                                valueRange = 0f..100f,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.editor_erase_value_percent,
+                                    magicWandTolerance.toInt()
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        } else {
+                            Slider(
+                                value = brushSize.coerceIn(5f, 200f),
+                                onValueChange = onSizeChange,
+                                valueRange = 5f..200f,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.editor_erase_value_px,
+                                    brushSize.toInt()
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        EraseIconAction(
+                            icon = Icons.Default.Flip,
+                            contentDescription = stringResource(R.string.editor_erase_invert),
+                            onClick = onInvert
+                        )
+                        EraseIconAction(
+                            icon = Icons.Default.DeleteSweep,
+                            contentDescription = stringResource(R.string.editor_erase_clear),
+                            onClick = onClear
+                        )
+                    }
+
+                    if (mode == MaskToolMode.MAGIC_WAND) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.editor_erase_expand),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            Slider(
+                                value = localExpand,
+                                onValueChange = { localExpand = it },
+                                onValueChangeFinished = {
+                                    if (localExpand != magicWandExpand) {
+                                        onExpandChange?.invoke(localExpand)
+                                    }
+                                },
+                                valueRange = 0f..30f,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.editor_erase_value_px,
+                                    localExpand.toInt()
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            if (seedColor != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(Dimens.editorSheetColorSwatch)
+                                        .background(
+                                            color = Color(seedColor),
+                                            shape = MaterialTheme.shapes.extraSmall
+                                        )
+                                )
                                 Text(
-                                    when (tool) {
-                                        MaskToolMode.BRUSH -> "Brush"
-                                        MaskToolMode.ERASER -> "Eraser"
-                                        MaskToolMode.LASSO -> "Lasso"
-                                        MaskToolMode.MAGIC_WAND -> "Magic Wand"
+                                    text = String.format(
+                                        java.util.Locale.US,
+                                        "#%06X",
+                                        seedColor and 0xFFFFFF
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+
+                    if (isDownloading) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.editor_erase_lama_downloading,
+                                    (downloadProgress.coerceIn(0f, 1f) * 100).toInt()
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            LinearProgressIndicator(
+                                progress = { downloadProgress.coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(Dimens.editorSheetProgressHeight)
+                            )
+                        }
+                    }
+
+                    // Bottom row: model segmented control + primary action.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.background,
+                            shape = RoundedCornerShape(Dimens.editorSheetControlCorner)
+                        ) {
+                            Row {
+                                EraseModelSegment(
+                                    text = stringResource(R.string.editor_erase_model_telea),
+                                    isSelected = selectedModel == EditorViewModel.InpaintModel.TELEA,
+                                    onClick = {
+                                        onModelSelected(EditorViewModel.InpaintModel.TELEA)
+                                    }
+                                )
+                                EraseModelSegment(
+                                    text = stringResource(R.string.editor_erase_model_lama),
+                                    isSelected = selectedModel == EditorViewModel.InpaintModel.LAMA,
+                                    onClick = {
+                                        onModelSelected(EditorViewModel.InpaintModel.LAMA)
                                     }
                                 )
                             }
-                        )
-                    }
-                }
-                Text(
-                    text = when (mode) {
-                        MaskToolMode.BRUSH -> "Tambah area seleksi."
-                        MaskToolMode.ERASER -> "Kurangi area seleksi."
-                        MaskToolMode.LASSO -> "Tarik untuk seleksi bebas."
-                        MaskToolMode.MAGIC_WAND -> "Ketuk warna yang ingin dipilih."
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = onClear,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Bersihkan", style = MaterialTheme.typography.labelLarge)
-                    }
-                    OutlinedButton(
-                        onClick = onInvert,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        Icon(Icons.Default.Flip, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Invert Seleksi", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-            SectionCard(title = "Model") {
-                OptionCycler(
-                    label = "Model",
-                    options = listOf(
-                        EditorViewModel.InpaintModel.TELEA,
-                        EditorViewModel.InpaintModel.LAMA
-                    ),
-                    selected = selectedModel,
-                    onSelect = onModelSelected,
-                    labelOf = {
-                        when (it) {
-                            EditorViewModel.InpaintModel.TELEA -> "Telea (Cepat)"
-                            EditorViewModel.InpaintModel.LAMA -> "LaMa (AI)"
                         }
+                        EraseRunButton(
+                            isProcessing = isProcessing,
+                            enabled = canRun,
+                            onClick = onRunErase
+                        )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EraseToolButton(
+    label: String,
+    icon: ImageVector,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val containerColor = if (isSelected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val contentColor = if (isSelected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val iconTint = if (isSelected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .height(Dimens.editorSheetToolHeight)
+            .semantics {
+                role = Role.Button
+                selected = isSelected
+            },
+        shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
+        color = containerColor,
+        contentColor = contentColor
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(Dimens.iconMedium)
+            )
+            Spacer(modifier = Modifier.height(Spacing.xs))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun EraseIconAction(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .size(Dimens.editorSheetActionSize)
+            .semantics { role = Role.Button },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(Dimens.iconMedium)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EraseModelSegment(
+    text: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.semantics {
+            role = Role.Button
+            selected = isSelected
+        },
+        shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.surfaceVariant
+        } else {
+            MaterialTheme.colorScheme.background
+        },
+        contentColor = if (isSelected) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    ) {
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minHeight = Dimens.buttonCompact36)
+                .padding(horizontal = Spacing.sm),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun EraseRunButton(
+    isProcessing: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    val active = enabled || isProcessing
+    val containerColor = if (active) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
+    val contentColor = if (active) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val label = when {
+        isProcessing -> stringResource(R.string.editor_panel_erase_processing)
+        enabled -> stringResource(R.string.editor_panel_erase_run)
+        else -> stringResource(R.string.editor_panel_erase_idle)
+    }
+    Surface(
+        onClick = onClick,
+        enabled = enabled && !isProcessing,
+        modifier = Modifier.semantics { role = Role.Button },
+        shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
+        color = containerColor,
+        contentColor = contentColor
+    ) {
+        Row(
+            modifier = Modifier
+                .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
+                .padding(horizontal = Spacing.md),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (isProcessing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(Dimens.iconSmall),
+                    strokeWidth = Dimens.progressStroke,
+                    color = contentColor
                 )
-
-                if (isDownloading) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Column {
-                        Text(
-                            text = "Mengunduh LaMa ${(downloadProgress * 100).toInt()}%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        LinearProgressIndicator(
-                            progress = { downloadProgress },
-                            modifier = Modifier.fillMaxWidth().height(6.dp)
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.width(Spacing.xs))
             }
-
-                Spacer(modifier = Modifier.height(2.dp))
-            SectionCard(title = "Strength") {
-                if (mode == MaskToolMode.MAGIC_WAND) {
-                    if (!hasMask) {
-                        Text(
-                            text = "Ketuk warna dasar yang ingin dipilih.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                    }
-                    Text("Toleransi: ${magicWandTolerance.toInt()}%", style = MaterialTheme.typography.labelLarge)
-                    if (seedColor != null) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .background(
-                                        color = Color(seedColor),
-                                        shape = CircleShape
-                                    )
-                            )
-                            Text(
-                                text = String.format("#%08X", seedColor),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Slider(
-                        value = magicWandTolerance,
-                        onValueChange = onToleranceChange,
-                        valueRange = 0f..100f
-                    )
-
-                    Spacer(modifier = Modifier.height(2.dp))
-                    // Local drag state: the expensive re-dilate runs only on
-                    // release, keeping the slider smooth on big masks.
-                    var localExpandValue by remember(magicWandExpand) { mutableFloatStateOf(magicWandExpand) }
-
-                    Text("Perluas: ${localExpandValue.toInt()} px", style = MaterialTheme.typography.labelLarge)
-                    Slider(
-                        value = localExpandValue,
-                        onValueChange = { localExpandValue = it },
-                        onValueChangeFinished = {
-                            if (localExpandValue != magicWandExpand) {
-                                onExpandChange?.invoke(localExpandValue)
-                            }
-                        },
-                        valueRange = 0f..30f
-                    )
-
-                } else {
-                    Text("Kuas: ${brushSize.toInt()} px", style = MaterialTheme.typography.labelLarge)
-                    Slider(
-                        value = brushSize.coerceIn(5f, 200f),
-                        onValueChange = onSizeChange,
-                        valueRange = 5f..200f
-                    )
-                }
-            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }
