@@ -3916,6 +3916,8 @@ fun EraseToolPanel(
         }
     }
 }
+
+@Composable
 private fun EraseToolButton(
     label: String,
     icon: ImageVector,
