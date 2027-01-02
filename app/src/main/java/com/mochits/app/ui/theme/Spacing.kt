@@ -60,4 +60,13 @@ object Dimens {
     // Text word-style controls
     val editorFontMenuMaxHeight = 280.dp
     val editorTextFontInlineMinWidth = 400.dp
+    // Effect sheet
+    val editorEffectMaxHeightFraction = 0.5f
+    val editorEffectItemWidth = 68.dp
+    val editorEffectItemHeight = 56.dp
+    val editorEffectActiveDot = 8.dp
+    val editorEffectSliderLabelWidth = 84.dp
+    val editorEffectSliderValueWidth = 52.dp
+    val editorEffectTextureItemWidth = 60.dp
+    val editorEffectTextureThumbSize = 48.dp
 }

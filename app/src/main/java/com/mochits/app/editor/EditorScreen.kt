@@ -70,7 +70,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -91,11 +90,15 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.mochits.app.model.EditorPanel
 import com.mochits.app.model.Layer
 import com.mochits.app.model.MaskToolMode
+import com.mochits.app.model.ColorStop
+import com.mochits.app.model.LayerBlendMode
+import com.mochits.app.model.RadialBlurMode
 import com.mochits.app.model.StrokeSpec
 import com.mochits.app.model.TextStyleConfig
+import com.mochits.app.model.TexturePreset
+import com.mochits.app.imaging.Perspective
 import androidx.documentfile.provider.DocumentFile
 import com.mochits.app.text.TextRenderer
-import com.mochits.app.ui.color.ColorPickerRow
 import com.mochits.app.ui.color.CustomColorPanel
 import com.mochits.app.ui.color.ColorUtils
 import com.mochits.app.settings.DownloadErrorDialog
@@ -5063,16 +5066,22 @@ private fun SheetSegment(
 private fun SheetTextAction(
     text: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
 ) {
     Surface(
         onClick = onClick,
+        enabled = enabled,
         modifier = modifier
             .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
             .semantics { role = Role.Button },
         shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
         color = MaterialTheme.colorScheme.background,
-        contentColor = MaterialTheme.colorScheme.primary
+        contentColor = if (enabled) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
     ) {
         Box(
             modifier = Modifier
@@ -5415,42 +5424,172 @@ private fun <T> OptionCycler(
 }
 
 @Composable
-private fun PerspectivePanel(    hasQuad: Boolean,
-    editing: Boolean,
-    onToggleEdit: () -> Unit,
-    onReset: () -> Unit
+private fun effectTitle(effect: EffectType): String = stringResource(
+    when (effect) {
+        EffectType.OPACITY -> R.string.editor_effect_opacity
+        EffectType.TEXT_COLOR -> R.string.editor_effect_color
+        EffectType.STROKE -> R.string.editor_effect_stroke
+        EffectType.DROP_SHADOW -> R.string.editor_effect_drop_shadow
+        EffectType.MOTION_BLUR, EffectType.IMAGE_MOTION_BLUR -> R.string.editor_effect_motion_blur
+        EffectType.GLOW, EffectType.IMAGE_GLOW -> R.string.editor_effect_glow
+        EffectType.PERSPECTIVE, EffectType.IMAGE_PERSPECTIVE -> R.string.editor_effect_perspective
+        EffectType.WARP, EffectType.IMAGE_WARP -> R.string.editor_effect_warp
+        EffectType.IMAGE_TONE -> R.string.editor_effect_tone
+        EffectType.RADIAL_BLUR -> R.string.editor_effect_radial_blur
+        EffectType.TEXTURE -> R.string.editor_effect_texture
+    }
+)
+
+private fun effectIcon(effect: EffectType): ImageVector = when (effect) {
+    EffectType.OPACITY -> Icons.Default.Opacity
+    EffectType.TEXT_COLOR -> Icons.Default.Palette
+    EffectType.STROKE -> Icons.Default.FormatPaint
+    EffectType.DROP_SHADOW -> Icons.Default.WbSunny
+    EffectType.MOTION_BLUR, EffectType.IMAGE_MOTION_BLUR -> Icons.Default.BlurLinear
+    EffectType.GLOW, EffectType.IMAGE_GLOW -> Icons.Default.BlurCircular
+    EffectType.PERSPECTIVE, EffectType.IMAGE_PERSPECTIVE -> Icons.Default.Transform
+    EffectType.WARP, EffectType.IMAGE_WARP -> Icons.Default.GridOn
+    EffectType.IMAGE_TONE -> Icons.Default.Tune
+    EffectType.RADIAL_BLUR -> Icons.Default.RotateRight
+    EffectType.TEXTURE -> Icons.Default.Texture
+}
+
+private fun isEffectActive(effect: EffectType, selectedLayer: Layer): Boolean = when (effect) {
+    EffectType.OPACITY -> selectedLayer.opacity < 1.0f ||
+        selectedLayer.blendMode != LayerBlendMode.NORMAL ||
+        selectedLayer.clippingMask
+    EffectType.TEXT_COLOR -> if (selectedLayer is Layer.TextLayer) {
+        selectedLayer.style.isGradientEnabled ||
+            selectedLayer.style.textColor != AndroidColor.BLACK ||
+            selectedLayer.style.textOpacity < 1.0f
+    } else false
+    EffectType.STROKE -> if (selectedLayer is Layer.TextLayer) {
+        selectedLayer.style.strokeWidth > 0f &&
+            selectedLayer.style.strokeColor != AndroidColor.TRANSPARENT
+    } else false
+    EffectType.DROP_SHADOW -> if (selectedLayer is Layer.TextLayer) {
+        selectedLayer.style.shadowColor != AndroidColor.TRANSPARENT &&
+            (selectedLayer.style.shadowRadius > 0f ||
+                selectedLayer.style.shadowDx != 0f ||
+                selectedLayer.style.shadowDy != 0f)
+    } else false
+    EffectType.MOTION_BLUR -> if (selectedLayer is Layer.TextLayer) {
+        selectedLayer.style.motionBlurRadius > 0f
+    } else false
+    EffectType.GLOW -> if (selectedLayer is Layer.TextLayer) {
+        selectedLayer.style.glowColor != AndroidColor.TRANSPARENT &&
+            selectedLayer.style.glowRadius > 0f
+    } else false
+    EffectType.PERSPECTIVE -> if (selectedLayer is Layer.TextLayer) {
+        Perspective.isActive(selectedLayer.perspQuad)
+    } else false
+    EffectType.WARP -> if (selectedLayer is Layer.TextLayer) {
+        Perspective.isMeshActive(selectedLayer.meshGrid)
+    } else false
+    EffectType.IMAGE_TONE -> if (selectedLayer is Layer.ImageLayer) {
+        selectedLayer.grayscale > 0f ||
+            selectedLayer.brightness != 0f ||
+            selectedLayer.contrast != 1f
+    } else false
+    EffectType.IMAGE_MOTION_BLUR -> if (selectedLayer is Layer.ImageLayer) {
+        selectedLayer.motionBlurRadius > 0f
+    } else false
+    EffectType.IMAGE_GLOW -> if (selectedLayer is Layer.ImageLayer) {
+        selectedLayer.glowColor != AndroidColor.TRANSPARENT &&
+            selectedLayer.glowRadius > 0f
+    } else false
+    EffectType.IMAGE_PERSPECTIVE -> if (selectedLayer is Layer.ImageLayer) {
+        Perspective.isActive(selectedLayer.perspQuad)
+    } else false
+    EffectType.IMAGE_WARP -> if (selectedLayer is Layer.ImageLayer) {
+        Perspective.isMeshActive(selectedLayer.meshGrid)
+    } else false
+    EffectType.RADIAL_BLUR -> when (selectedLayer) {
+        is Layer.TextLayer -> selectedLayer.style.radialBlurStrength > 0f
+        is Layer.ImageLayer -> selectedLayer.radialBlurStrength > 0f
+    }
+    EffectType.TEXTURE -> when (selectedLayer) {
+        is Layer.TextLayer -> selectedLayer.style.texturePreset != TexturePreset.NONE &&
+            selectedLayer.style.textureStrength > 0f
+        is Layer.ImageLayer -> selectedLayer.texturePreset != TexturePreset.NONE &&
+            selectedLayer.textureStrength > 0f
+    }
+}
+
+@Composable
+private fun EffectSelectorItem(
+    title: String,
+    icon: ImageVector,
+    isSelected: Boolean,
+    isActive: Boolean,
+    onClick: () -> Unit
 ) {
-    Text(
-        text = if (editing) "Geser titik di kanvas, lalu matikan mode edit."
-        else "Nyalakan Edit Titik, lalu geser titik di kanvas.",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .size(
+                width = Dimens.editorEffectItemWidth,
+                height = Dimens.editorEffectItemHeight
+            )
+            .semantics {
+                role = Role.Button
+                selected = isSelected
+            },
+        shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            Color.Transparent
+        }
     ) {
-        FilterChip(
-            selected = editing,
-            onClick = onToggleEdit,
-            label = { Text(if (editing) "Edit Titik: Aktif" else "Edit Titik") }
-        )
-        if (hasQuad) {
-            OutlinedButton(onClick = onReset) { Text("Atur ulang") }
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            BadgedBox(
+                badge = {
+                    if (isActive) {
+                        Badge(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(Dimens.editorEffectActiveDot)
+                        )
+                    }
+                }
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(Dimens.iconMedium)
+                )
+            }
+            Spacer(modifier = Modifier.height(Spacing.xxs))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
-/**
- * Baris sakelar aktif/nonaktif satu efek. Kontrol efek hanya tampil saat
- * aktif; saat nonaktif cukup satu petunjuk singkat (saran pengguna: menu
- * disembunyikan dulu sebelum efek diaktifkan).
- */
 @Composable
-private fun EffectActiveRow(
-    active: Boolean,
-    onToggle: (Boolean) -> Unit
+private fun EffectHeaderRow(
+    title: String,
+    active: Boolean? = null,
+    onToggleActive: ((Boolean) -> Unit)? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -5458,18 +5597,488 @@ private fun EffectActiveRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = if (active) "Aktif" else "Nonaktif",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
         )
-        Switch(checked = active, onCheckedChange = onToggle)
+        if (active != null && onToggleActive != null) {
+            val toggleDescription = stringResource(R.string.editor_effect_toggle, title)
+            Switch(
+                checked = active,
+                onCheckedChange = onToggleActive,
+                modifier = Modifier.semantics {
+                    contentDescription = toggleDescription
+                }
+            )
+        }
     }
-    if (!active) {
+}
+
+@Composable
+private fun EffectSliderRow(
+    label: String,
+    valueText: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    onDragStart: () -> Unit,
+    onDragEnd: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Text(
-            text = "Nyalakan untuk mengatur.",
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(Dimens.editorEffectSliderLabelWidth)
+        )
+        Slider(
+            value = value,
+            onValueChange = { newValue ->
+                onDragStart()
+                onValueChange(newValue)
+            },
+            onValueChangeFinished = onDragEnd,
+            valueRange = valueRange,
+            modifier = Modifier.weight(1f)
+        )
+        Box(
+            modifier = Modifier.width(Dimens.editorEffectSliderValueWidth),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun EffectColorRow(
+    selectedColor: Int,
+    onColorSelected: (Int) -> Unit,
+    onCustomColorChange: (Int) -> Unit,
+    onPickStart: () -> Unit,
+    onPickEnd: () -> Unit,
+    onEyedropperClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var colorPanelOpen by remember { mutableStateOf(false) }
+    var wasPanelOpen by remember { mutableStateOf(false) }
+    val isOpen = rememberUpdatedState(colorPanelOpen)
+    val endPick = rememberUpdatedState(onPickEnd)
+    LaunchedEffect(colorPanelOpen) {
+        if (colorPanelOpen) {
+            wasPanelOpen = true
+            onPickStart()
+        } else if (wasPanelOpen) {
+            wasPanelOpen = false
+            onPickEnd()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (isOpen.value) {
+                endPick.value()
+            }
+        }
+    }
+    val hex = String.format(java.util.Locale.US, "#%06X", selectedColor and 0xFFFFFF)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SheetCircleIconButton(
+                icon = Icons.Default.Colorize,
+                description = stringResource(R.string.editor_text_eyedropper),
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                onClick = onEyedropperClick
+            )
+            LazyRow(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                items(ColorUtils.defaultPresetColors, key = { it }) { presetColor ->
+                    val isSelected = !colorPanelOpen &&
+                        (selectedColor and 0x00FFFFFF) == (presetColor and 0x00FFFFFF)
+                    SheetColorDot(
+                        color = presetColor,
+                        isSelected = isSelected,
+                        description = stringResource(
+                            R.string.editor_text_color_preset,
+                            String.format(
+                                java.util.Locale.US,
+                                "#%06X",
+                                presetColor and 0xFFFFFF
+                            )
+                        ),
+                        onClick = { onColorSelected(presetColor) }
+                    )
+                }
+            }
+            Surface(
+                onClick = { colorPanelOpen = !colorPanelOpen },
+                modifier = Modifier
+                    .size(Dimens.editorSheetActionSize)
+                    .semantics {
+                        role = Role.Button
+                        selected = colorPanelOpen
+                    },
+                shape = CircleShape,
+                color = Color.Transparent
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(Dimens.editorSheetColorDot)
+                            .background(
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                shape = CircleShape
+                            )
+                            .border(
+                                width = if (colorPanelOpen) {
+                                    Dimens.swatchSelectedBorder
+                                } else {
+                                    Dimens.swatchBorder
+                                },
+                                color = if (colorPanelOpen) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outline
+                                },
+                                shape = CircleShape
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = stringResource(R.string.editor_text_custom_color),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(Dimens.iconSmall)
+                        )
+                    }
+                }
+            }
+            Text(
+                text = hex,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        if (colorPanelOpen) {
+            CustomColorPanel(
+                initialColor = selectedColor,
+                onColorChange = onCustomColorChange,
+                onClose = { colorPanelOpen = false }
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T> EffectSegmentedChoice(
+    options: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    SheetSegmentedGroup(modifier = modifier.fillMaxWidth()) {
+        options.forEach { option ->
+            SheetSegment(
+                onClick = { onSelect(option) },
+                modifier = Modifier.weight(1f),
+                isSelected = option == selected
+            ) {
+                Text(
+                    text = labelOf(option),
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EffectBlendDropdown(
+    selected: LayerBlendMode,
+    onSelect: (LayerBlendMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val expandDescription = stringResource(R.string.editor_effect_dropdown_expand)
+    val selectedDescription = stringResource(R.string.editor_effect_selected)
+    Box(modifier = modifier) {
+        Surface(
+            onClick = { expanded = true },
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { role = Role.Button },
+            shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
+                    .padding(horizontal = Spacing.md),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = selected.label,
+                    style = MaterialTheme.typography.labelLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Default.KeyboardArrowUp
+                    } else {
+                        Icons.Default.KeyboardArrowDown
+                    },
+                    contentDescription = expandDescription,
+                    modifier = Modifier.size(Dimens.iconSmall)
+                )
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.heightIn(max = Dimens.editorFontMenuMaxHeight)
+        ) {
+            LayerBlendMode.values().toList().forEach { option ->
+                val isSelected = option == selected
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = option.label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    leadingIcon = if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = selectedDescription,
+                                modifier = Modifier.size(Dimens.iconSmall)
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier.semantics { this.selected = isSelected },
+                    onClick = {
+                        onSelect(option)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EffectTexturePresetRow(
+    selected: TexturePreset,
+    tint: Int,
+    onSelect: (TexturePreset) -> Unit
+) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm)
+    ) {
+        items(TexturePreset.values().toList(), key = { it.name }) { preset ->
+            EffectTexturePresetItem(
+                preset = preset,
+                tint = tint,
+                isSelected = preset == selected,
+                onClick = { onSelect(preset) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun EffectTexturePresetItem(
+    preset: TexturePreset,
+    tint: Int,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val preview = remember(preset, tint) {
+        if (preset == TexturePreset.NONE || preset == TexturePreset.CUSTOM) {
+            null
+        } else {
+            com.mochits.app.imaging.ImageEffects.texturePreviewBitmap(preset, tint)
+        }
+    }
+    Column(
+        modifier = Modifier.width(Dimens.editorEffectTextureItemWidth),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Spacing.xxs)
+    ) {
+        Surface(
+            onClick = onClick,
+            modifier = Modifier
+                .size(Dimens.editorEffectTextureThumbSize)
+                .semantics {
+                    role = Role.Button
+                    selected = isSelected
+                },
+            shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            }
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .border(
+                        width = if (isSelected) {
+                            Dimens.swatchSelectedBorder
+                        } else {
+                            Dimens.swatchBorder
+                        },
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outline
+                        },
+                        shape = RoundedCornerShape(Dimens.editorSheetControlCorner)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                when (preset) {
+                    TexturePreset.NONE -> Text(
+                        text = stringResource(R.string.editor_effect_texture_off),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    TexturePreset.CUSTOM -> Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = stringResource(R.string.editor_effect_texture_import_icon),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(Dimens.iconMedium)
+                    )
+                    else -> {
+                        val bitmap = preview
+                        if (bitmap != null) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(Spacing.xs)
+                            ) {
+                                drawContext.canvas.nativeCanvas.drawBitmap(
+                                    bitmap,
+                                    null,
+                                    android.graphics.RectF(0f, 0f, size.width, size.height),
+                                    null
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text(
+            text = preset.label,
             style = MaterialTheme.typography.labelSmall,
+            color = if (isSelected) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun EffectPerspectiveControls(
+    hasQuad: Boolean,
+    editing: Boolean,
+    onToggleEdit: () -> Unit,
+    onReset: () -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+    ) {
+        Text(
+            text = stringResource(
+                if (editing) {
+                    R.string.editor_effect_perspective_hint_editing
+                } else {
+                    R.string.editor_effect_perspective_hint_idle
+                }
+            ),
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        val editLabel = stringResource(R.string.editor_effect_edit_points)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = editLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            Switch(
+                checked = editing,
+                onCheckedChange = { onToggleEdit() },
+                modifier = Modifier.semantics {
+                    contentDescription = editLabel
+                }
+            )
+        }
+        if (hasQuad) {
+            SheetTextAction(
+                text = stringResource(R.string.editor_effect_reset_transform),
+                onClick = onReset,
+                modifier = Modifier.align(Alignment.End)
+            )
+        }
     }
 }
 
@@ -5478,7 +6087,7 @@ fun EffectToolPanel(
     selectedLayer: Layer?,
     onUpdateOpacity: (Float, Boolean) -> Unit,
     onUpdateStyle: (TextStyleConfig, Boolean) -> Unit,
-    onUpdateBlendMode: (com.mochits.app.model.LayerBlendMode) -> Unit = {},
+    onUpdateBlendMode: (LayerBlendMode) -> Unit = {},
     onSliderDragStart: () -> Unit = {},
     onSliderDragEnd: () -> Unit = {},
     onStartEyedropper: ((Int) -> Unit) -> Unit = {},
@@ -5512,391 +6121,393 @@ fun EffectToolPanel(
         }
     }
 
-    EditorBottomPanelFrame(
-        title = stringResource(R.string.editor_panel_effect),
+    val launchTextureImport = {
+        textureImportLauncher.launch(
+            androidx.activity.result.PickVisualMediaRequest(
+                androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+            )
+        )
+    }
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val panelMaxHeight = screenHeight * Dimens.editorEffectMaxHeightFraction
+
+    EditorSheetPanel(
         isCollapsed = isCollapsed,
-        onToggleCollapse = onToggleCollapse
+        onToggleCollapse = onToggleCollapse,
+        modifier = Modifier.heightIn(max = panelMaxHeight)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = Spacing.md, vertical = Spacing.sm)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-        ) {
-            if (selectedLayer == null) {
-                Text(
-                    text = "Pilih layer untuk mengatur efek.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                val availableEffects = remember(selectedLayer) {
-                    if (selectedLayer is Layer.TextLayer) {
-                        listOf(EffectType.OPACITY, EffectType.TEXT_COLOR, EffectType.STROKE, EffectType.DROP_SHADOW, EffectType.MOTION_BLUR, EffectType.RADIAL_BLUR, EffectType.TEXTURE, EffectType.GLOW, EffectType.PERSPECTIVE, EffectType.WARP)
-                    } else if (selectedLayer is Layer.ImageLayer) {
-                        listOf(EffectType.OPACITY, EffectType.IMAGE_TONE, EffectType.IMAGE_MOTION_BLUR, EffectType.RADIAL_BLUR, EffectType.TEXTURE, EffectType.IMAGE_GLOW, EffectType.IMAGE_PERSPECTIVE, EffectType.IMAGE_WARP)
-                    } else {
-                        listOf(EffectType.OPACITY)
-                    }
+        if (selectedLayer == null) {
+            Text(
+                text = stringResource(R.string.editor_effect_no_layer),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            val availableEffects = remember(selectedLayer) {
+                if (selectedLayer is Layer.TextLayer) {
+                    listOf(
+                        EffectType.OPACITY,
+                        EffectType.TEXT_COLOR,
+                        EffectType.STROKE,
+                        EffectType.DROP_SHADOW,
+                        EffectType.MOTION_BLUR,
+                        EffectType.RADIAL_BLUR,
+                        EffectType.TEXTURE,
+                        EffectType.GLOW,
+                        EffectType.PERSPECTIVE,
+                        EffectType.WARP
+                    )
+                } else if (selectedLayer is Layer.ImageLayer) {
+                    listOf(
+                        EffectType.OPACITY,
+                        EffectType.IMAGE_TONE,
+                        EffectType.IMAGE_MOTION_BLUR,
+                        EffectType.RADIAL_BLUR,
+                        EffectType.TEXTURE,
+                        EffectType.IMAGE_GLOW,
+                        EffectType.IMAGE_PERSPECTIVE,
+                        EffectType.IMAGE_WARP
+                    )
+                } else {
+                    listOf(EffectType.OPACITY)
                 }
+            }
 
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
-                ) {
-                    items(availableEffects) { effect ->
-                        val isSelected = expandedEffect == effect
-                        val isActive = when (effect) {
-                            EffectType.OPACITY -> selectedLayer.opacity < 1.0f ||
-                                selectedLayer.blendMode != com.mochits.app.model.LayerBlendMode.NORMAL ||
-                                selectedLayer.clippingMask
-                            EffectType.TEXT_COLOR -> if (selectedLayer is Layer.TextLayer) {
-                                selectedLayer.style.isGradientEnabled ||
-                                selectedLayer.style.textColor != AndroidColor.BLACK ||
-                                selectedLayer.style.textOpacity < 1.0f
-                            } else false
-                            EffectType.STROKE -> if (selectedLayer is Layer.TextLayer) {
-                                selectedLayer.style.strokeWidth > 0f &&
-                                selectedLayer.style.strokeColor != AndroidColor.TRANSPARENT
-                            } else false
-                            EffectType.DROP_SHADOW -> if (selectedLayer is Layer.TextLayer) {
-                                selectedLayer.style.shadowColor != AndroidColor.TRANSPARENT &&
-                                (selectedLayer.style.shadowRadius > 0f ||
-                                 selectedLayer.style.shadowDx != 0f ||
-                                 selectedLayer.style.shadowDy != 0f)
-                            } else false
-                            EffectType.MOTION_BLUR -> if (selectedLayer is Layer.TextLayer) {
-                                selectedLayer.style.motionBlurRadius > 0f
-                            } else false
-                            EffectType.GLOW -> if (selectedLayer is Layer.TextLayer) {
-                                selectedLayer.style.glowColor != AndroidColor.TRANSPARENT &&
-                                selectedLayer.style.glowRadius > 0f
-                            } else false
-                            EffectType.PERSPECTIVE -> if (selectedLayer is Layer.TextLayer) {
-                                com.mochits.app.imaging.Perspective.isActive(selectedLayer.perspQuad)
-                            } else false
-                            EffectType.WARP -> if (selectedLayer is Layer.TextLayer) {
-                                com.mochits.app.imaging.Perspective.isMeshActive(selectedLayer.meshGrid)
-                            } else false
-                            EffectType.IMAGE_TONE -> if (selectedLayer is Layer.ImageLayer) {
-                                selectedLayer.grayscale > 0f ||
-                                selectedLayer.brightness != 0f ||
-                                selectedLayer.contrast != 1f
-                            } else false
-                            EffectType.IMAGE_MOTION_BLUR -> if (selectedLayer is Layer.ImageLayer) {
-                                selectedLayer.motionBlurRadius > 0f
-                            } else false
-                            EffectType.IMAGE_GLOW -> if (selectedLayer is Layer.ImageLayer) {
-                                selectedLayer.glowColor != AndroidColor.TRANSPARENT &&
-                                selectedLayer.glowRadius > 0f
-                            } else false
-                            EffectType.IMAGE_PERSPECTIVE -> if (selectedLayer is Layer.ImageLayer) {
-                                com.mochits.app.imaging.Perspective.isActive(selectedLayer.perspQuad)
-                            } else false
-                            EffectType.IMAGE_WARP -> if (selectedLayer is Layer.ImageLayer) {
-                                com.mochits.app.imaging.Perspective.isMeshActive(selectedLayer.meshGrid)
-                            } else false
-                            EffectType.RADIAL_BLUR -> when (selectedLayer) {
-                                is Layer.TextLayer -> selectedLayer.style.radialBlurStrength > 0f
-                                is Layer.ImageLayer -> selectedLayer.radialBlurStrength > 0f
-                            }
-                            EffectType.TEXTURE -> when (selectedLayer) {
-                                is Layer.TextLayer -> selectedLayer.style.texturePreset != com.mochits.app.model.TexturePreset.NONE &&
-                                    selectedLayer.style.textureStrength > 0f
-                                is Layer.ImageLayer -> selectedLayer.texturePreset != com.mochits.app.model.TexturePreset.NONE &&
-                                    selectedLayer.textureStrength > 0f
-                            }
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs)
+            ) {
+                items(availableEffects, key = { it.name }) { effect ->
+                    val isSelected = expandedEffect == effect
+                    EffectSelectorItem(
+                        title = effectTitle(effect),
+                        icon = effectIcon(effect),
+                        isSelected = isSelected,
+                        isActive = isEffectActive(effect, selectedLayer),
+                        onClick = {
+                            expandedEffect = if (isSelected) null else effect
                         }
+                    )
+                }
+            }
 
-                        val (icon, title) = when (effect) {
-                            EffectType.OPACITY -> Icons.Default.Opacity to "Opacity"
-                            EffectType.TEXT_COLOR -> Icons.Default.Palette to "Color"
-                            EffectType.STROKE -> Icons.Default.FormatPaint to "Stroke"
-                            EffectType.DROP_SHADOW -> Icons.Default.WbSunny to "Drop Shadow"
-                            EffectType.MOTION_BLUR -> Icons.Default.BlurLinear to "Motion Blur"
-                            EffectType.GLOW -> Icons.Default.BlurCircular to "Glow"
-                            EffectType.PERSPECTIVE -> Icons.Default.Transform to "Perspective"
-                            EffectType.WARP -> Icons.Default.GridOn to "Warp"
-                            EffectType.IMAGE_TONE -> Icons.Default.Tune to "Tone"
-                            EffectType.IMAGE_MOTION_BLUR -> Icons.Default.BlurLinear to "Motion Blur"
-                            EffectType.IMAGE_GLOW -> Icons.Default.BlurCircular to "Glow"
-                            EffectType.IMAGE_PERSPECTIVE -> Icons.Default.Transform to "Perspective"
-                            EffectType.IMAGE_WARP -> Icons.Default.GridOn to "Warp"
-                            EffectType.RADIAL_BLUR -> Icons.Default.RotateRight to "Radial Blur"
-                            EffectType.TEXTURE -> Icons.Default.Texture to "Texture"
-                        }
-
-                        Card(
-                            onClick = {
-                                expandedEffect = if (isSelected) null else effect
-                            },
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isSelected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else if (isActive) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                }
-                            ),
-                            border = if (isSelected) {
-                                BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-                            } else if (isActive) {
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
-                            } else null,
-                            modifier = Modifier.width(105.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 10.dp, horizontal = 8.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                BadgedBox(
-                                    badge = {
-                                        if (isActive) {
-                                            Badge(
-                                                containerColor = MaterialTheme.colorScheme.primary,
-                                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                                                modifier = Modifier.size(8.dp)
-                                            )
-                                        }
-                                    }
+            val currentEffect = expandedEffect
+            if (currentEffect != null) {
+                key(selectedLayer.id, currentEffect) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+                    ) {
+                        when (currentEffect) {
+                            EffectType.OPACITY -> {
+                                EffectHeaderRow(title = effectTitle(EffectType.OPACITY))
+                                EffectSliderRow(
+                                    label = stringResource(R.string.editor_effect_label_opacity),
+                                    valueText = stringResource(
+                                        R.string.editor_effect_value_percent,
+                                        (selectedLayer.opacity * 100).toInt()
+                                    ),
+                                    value = selectedLayer.opacity,
+                                    valueRange = 0f..1f,
+                                    onValueChange = { onUpdateOpacity(it, false) },
+                                    onDragStart = onSliderDragStart,
+                                    onDragEnd = onSliderDragEnd
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = icon,
-                                        contentDescription = title,
-                                        tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(24.dp)
+                                    Text(
+                                        text = stringResource(R.string.editor_effect_blend),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.width(Dimens.editorEffectSliderLabelWidth)
+                                    )
+                                    EffectBlendDropdown(
+                                        selected = selectedLayer.blendMode,
+                                        onSelect = onUpdateBlendMode,
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
-                                Text(
-                                    text = title,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (expandedEffect != null) {
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        when (expandedEffect) {
-                            EffectType.OPACITY -> {
-                                Text("Opasitas Layer: ${(selectedLayer.opacity * 100).toInt()}%", style = MaterialTheme.typography.bodyMedium)
-                                Slider(
-                                    value = selectedLayer.opacity,
-                                    onValueChange = {
-                                        onSliderDragStart()
-                                        onUpdateOpacity(it, false)
-                                    },
-                                    onValueChangeFinished = {
-                                        onSliderDragEnd()
-                                    },
-                                    valueRange = 0f..1f
-                                )
-                                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-                                OptionCycler(
-                                    label = "Blend",
-                                    options = com.mochits.app.model.LayerBlendMode.values().toList(),
-                                    selected = selectedLayer.blendMode,
-                                    onSelect = onUpdateBlendMode,
-                                    labelOf = { it.label }
-                                )
                             }
                             EffectType.TEXT_COLOR -> {
                                 if (selectedLayer is Layer.TextLayer) {
                                     val currentStyle = selectedLayer.style
-
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        FilterChip(
-                                            selected = !currentStyle.isGradientEnabled,
-                                            onClick = { onUpdateStyle(currentStyle.copy(isGradientEnabled = false), true) },
-                                            label = { Text("Warna Solid") }
-                                        )
-                                        FilterChip(
-                                            selected = currentStyle.isGradientEnabled,
-                                            onClick = { onUpdateStyle(currentStyle.copy(isGradientEnabled = true), true) },
-                                            label = { Text("Gradien") }
-                                        )
-                                    }
+                                    val solidLabel = stringResource(R.string.editor_effect_color_solid)
+                                    val gradientLabel = stringResource(R.string.editor_effect_color_gradient)
+                                    EffectHeaderRow(title = effectTitle(EffectType.TEXT_COLOR))
+                                    EffectSegmentedChoice(
+                                        options = listOf(false, true),
+                                        selected = currentStyle.isGradientEnabled,
+                                        labelOf = { isGradient ->
+                                            if (isGradient) gradientLabel else solidLabel
+                                        },
+                                        onSelect = { isGradient ->
+                                            onUpdateStyle(
+                                                currentStyle.copy(isGradientEnabled = isGradient),
+                                                true
+                                            )
+                                        }
+                                    )
 
                                     if (!currentStyle.isGradientEnabled) {
-                                        ColorPickerRow(
+                                        EffectColorRow(
                                             selectedColor = currentStyle.textColor,
-                                            onColorSelected = { col -> onUpdateStyle(currentStyle.copy(textColor = col), true) },
-                                            onCustomColorChange = { col -> onUpdateStyle(currentStyle.copy(textColor = col), false) },
-                                            onPickStart = { onSliderDragStart() },
-                                            onPickEnd = { onSliderDragEnd() },
+                                            onColorSelected = { col ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(textColor = col),
+                                                    true
+                                                )
+                                            },
+                                            onCustomColorChange = { col ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(textColor = col),
+                                                    false
+                                                )
+                                            },
+                                            onPickStart = onSliderDragStart,
+                                            onPickEnd = onSliderDragEnd,
                                             onEyedropperClick = {
                                                 onStartEyedropper { sampledCol ->
-                                                    onUpdateStyle(currentStyle.copy(textColor = sampledCol), true)
+                                                    onUpdateStyle(
+                                                        currentStyle.copy(textColor = sampledCol),
+                                                        true
+                                                    )
                                                 }
                                             }
                                         )
                                     } else {
                                         val stops = currentStyle.getEffectiveGradientStops()
-
+                                        val lastPos = stops.lastOrNull()?.position ?: 1.0f
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("Warna Gradien (${stops.size}):", style = MaterialTheme.typography.bodySmall)
-                                            IconButton(
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.editor_effect_gradient_stops,
+                                                    stops.size
+                                                ),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            SheetTextAction(
+                                                text = stringResource(R.string.editor_effect_add_stop),
+                                                enabled = lastPos < 1f,
                                                 onClick = {
-                                                    val lastPos = stops.lastOrNull()?.position ?: 1.0f
-                                                    // No room left: adding another stop at 1.0 would
-                                                    // duplicate the position and break the gradient.
-                                                    if (lastPos >= 1f) return@IconButton
-                                                    val newPos = (lastPos + 0.1f).coerceAtMost(1.0f)
-                                                    val newColor = stops.lastOrNull()?.color ?: AndroidColor.WHITE
-                                                    val updatedStops = stops + com.mochits.app.model.ColorStop(color = newColor, position = newPos)
-                                                    onUpdateStyle(currentStyle.copy(gradientStops = updatedStops), true)
-                                                },
-                                                modifier = Modifier.size(28.dp)
-                                            ) {
-                                                Icon(Icons.Default.Add, contentDescription = "Tambah Warna", tint = MaterialTheme.colorScheme.primary)
-                                            }
+                                                    if (lastPos < 1f) {
+                                                        val newPos = (lastPos + 0.1f)
+                                                            .coerceAtMost(1.0f)
+                                                        val newColor = stops.lastOrNull()?.color
+                                                            ?: AndroidColor.WHITE
+                                                        val updatedStops = stops + ColorStop(
+                                                            color = newColor,
+                                                            position = newPos
+                                                        )
+                                                        onUpdateStyle(
+                                                            currentStyle.copy(
+                                                                gradientStops = updatedStops
+                                                            ),
+                                                            true
+                                                        )
+                                                    }
+                                                }
+                                            )
                                         }
-
                                         stops.forEachIndexed { index, stop ->
-                                            Card(
-                                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        Text("Warna ${index + 1}", style = MaterialTheme.typography.labelSmall)
-                                                        IconButton(
-                                                            onClick = {
-                                                                if (stops.size > 2) {
-                                                                    val updatedStops = stops.toMutableList().apply { removeAt(index) }
-                                                                    onUpdateStyle(currentStyle.copy(gradientStops = updatedStops), true)
-                                                                }
-                                                            },
-                                                            enabled = stops.size > 2,
-                                                            modifier = Modifier.size(24.dp)
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Default.Close,
-                                                                contentDescription = "Hapus Stop",
-                                                                tint = if (stops.size > 2) MaterialTheme.colorScheme.error else Color.Gray,
-                                                                modifier = Modifier.size(16.dp)
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.editor_effect_stop_title,
+                                                        index + 1
+                                                    ),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                SheetTextAction(
+                                                    text = stringResource(R.string.editor_effect_remove),
+                                                    enabled = stops.size > 2,
+                                                    onClick = {
+                                                        if (stops.size > 2) {
+                                                            val updatedStops = stops
+                                                                .toMutableList()
+                                                                .apply { removeAt(index) }
+                                                            onUpdateStyle(
+                                                                currentStyle.copy(
+                                                                    gradientStops = updatedStops
+                                                                ),
+                                                                true
                                                             )
                                                         }
                                                     }
-
-                                                    ColorPickerRow(
-                                                        selectedColor = stop.color,
-                                                        onColorSelected = { newColor ->
-                                                            val updatedStops = stops.toMutableList().apply {
-                                                                this[index] = stop.copy(color = newColor)
-                                                            }
-                                                            onUpdateStyle(currentStyle.copy(gradientStops = updatedStops), true)
-                                                        },
-                                                        onCustomColorChange = { newColor ->
-                                                            val updatedStops = stops.toMutableList().apply {
-                                                                this[index] = stop.copy(color = newColor)
-                                                            }
-                                                            onUpdateStyle(currentStyle.copy(gradientStops = updatedStops), false)
-                                                        },
-                                                        onPickStart = { onSliderDragStart() },
-                                                        onPickEnd = { onSliderDragEnd() },
-                                                        onEyedropperClick = {
-                                                            onStartEyedropper { sampledCol ->
-                                                                val updatedStops = stops.toMutableList().apply {
-                                                                    this[index] = stop.copy(color = sampledCol)
-                                                                }
-                                                                onUpdateStyle(currentStyle.copy(gradientStops = updatedStops), true)
-                                                            }
-                                                        }
-                                                    )
-
-                                                    val posPercent = (stop.position * 100).toInt()
-                                                    Text("Posisi: $posPercent%", style = MaterialTheme.typography.bodySmall)
-                                                    Slider(
-                                                        value = stop.position,
-                                                        onValueChange = { newPos ->
-                                                            onSliderDragStart()
-                                                            val updatedStops = stops.toMutableList().apply {
-                                                                this[index] = stop.copy(position = newPos)
-                                                            }
-                                                            onUpdateStyle(currentStyle.copy(gradientStops = updatedStops), false)
-                                                        },
-                                                        onValueChangeFinished = {
-                                                            onSliderDragEnd()
-                                                        },
-                                                        valueRange = 0f..1f
-                                                    )
-
-                                                    val currentAlphaFloat = AndroidColor.alpha(stop.color) / 255f
-                                                    val alphaPercent = (currentAlphaFloat * 100).toInt()
-                                                    Text("Transparansi: $alphaPercent%", style = MaterialTheme.typography.bodySmall)
-                                                    Slider(
-                                                        value = currentAlphaFloat,
-                                                        onValueChange = { newAlpha ->
-                                                            onSliderDragStart()
-                                                            val alphaInt = (newAlpha * 255).toInt().coerceIn(0, 255)
-                                                            val r = AndroidColor.red(stop.color)
-                                                            val g = AndroidColor.green(stop.color)
-                                                            val b = AndroidColor.blue(stop.color)
-                                                            val combinedColor = AndroidColor.argb(alphaInt, r, g, b)
-                                                            val updatedStops = stops.toMutableList().apply {
-                                                                this[index] = stop.copy(color = combinedColor)
-                                                            }
-                                                            onUpdateStyle(currentStyle.copy(gradientStops = updatedStops), false)
-                                                        },
-                                                        onValueChangeFinished = {
-                                                            onSliderDragEnd()
-                                                        },
-                                                        valueRange = 0f..1f
-                                                    )
-                                                }
+                                                )
                                             }
+                                            EffectColorRow(
+                                                selectedColor = stop.color,
+                                                onColorSelected = { newColor ->
+                                                    val updatedStops = stops.toMutableList()
+                                                        .apply {
+                                                            this[index] = stop.copy(color = newColor)
+                                                        }
+                                                    onUpdateStyle(
+                                                        currentStyle.copy(
+                                                            gradientStops = updatedStops
+                                                        ),
+                                                        true
+                                                    )
+                                                },
+                                                onCustomColorChange = { newColor ->
+                                                    val updatedStops = stops.toMutableList()
+                                                        .apply {
+                                                            this[index] = stop.copy(color = newColor)
+                                                        }
+                                                    onUpdateStyle(
+                                                        currentStyle.copy(
+                                                            gradientStops = updatedStops
+                                                        ),
+                                                        false
+                                                    )
+                                                },
+                                                onPickStart = onSliderDragStart,
+                                                onPickEnd = onSliderDragEnd,
+                                                onEyedropperClick = {
+                                                    onStartEyedropper { sampledCol ->
+                                                        val updatedStops = stops.toMutableList()
+                                                            .apply {
+                                                                this[index] = stop.copy(
+                                                                    color = sampledCol
+                                                                )
+                                                            }
+                                                        onUpdateStyle(
+                                                            currentStyle.copy(
+                                                                gradientStops = updatedStops
+                                                            ),
+                                                            true
+                                                        )
+                                                    }
+                                                }
+                                            )
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_position
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_percent,
+                                                    (stop.position * 100).toInt()
+                                                ),
+                                                value = stop.position,
+                                                valueRange = 0f..1f,
+                                                onValueChange = { newPos ->
+                                                    val updatedStops = stops.toMutableList()
+                                                        .apply {
+                                                            this[index] = stop.copy(
+                                                                position = newPos
+                                                            )
+                                                        }
+                                                    onUpdateStyle(
+                                                        currentStyle.copy(
+                                                            gradientStops = updatedStops
+                                                        ),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
+                                            val currentAlphaFloat =
+                                                AndroidColor.alpha(stop.color) / 255f
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_transparency
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_percent,
+                                                    (currentAlphaFloat * 100).toInt()
+                                                ),
+                                                value = currentAlphaFloat,
+                                                valueRange = 0f..1f,
+                                                onValueChange = { newAlpha ->
+                                                    val alphaInt = (newAlpha * 255)
+                                                        .toInt()
+                                                        .coerceIn(0, 255)
+                                                    val r = AndroidColor.red(stop.color)
+                                                    val g = AndroidColor.green(stop.color)
+                                                    val b = AndroidColor.blue(stop.color)
+                                                    val combinedColor = AndroidColor.argb(
+                                                        alphaInt,
+                                                        r,
+                                                        g,
+                                                        b
+                                                    )
+                                                    val updatedStops = stops.toMutableList()
+                                                        .apply {
+                                                            this[index] = stop.copy(
+                                                                color = combinedColor
+                                                            )
+                                                        }
+                                                    onUpdateStyle(
+                                                        currentStyle.copy(
+                                                            gradientStops = updatedStops
+                                                        ),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
                                         }
-
-                                        Spacer(modifier = Modifier.height(2.dp))
-                                        val angleDegree = currentStyle.gradientAngle.toInt()
-                                        Text("Sudut Gradien: ${angleDegree}°", style = MaterialTheme.typography.bodySmall)
-                                        Slider(
+                                        EffectSliderRow(
+                                            label = stringResource(
+                                                R.string.editor_effect_label_gradient_angle
+                                            ),
+                                            valueText = stringResource(
+                                                R.string.editor_effect_value_degree,
+                                                currentStyle.gradientAngle.toInt()
+                                            ),
                                             value = currentStyle.gradientAngle,
+                                            valueRange = 0f..360f,
                                             onValueChange = { newAngle ->
-                                                onSliderDragStart()
-                                                onUpdateStyle(currentStyle.copy(gradientAngle = newAngle), false)
+                                                onUpdateStyle(
+                                                    currentStyle.copy(gradientAngle = newAngle),
+                                                    false
+                                                )
                                             },
-                                            onValueChangeFinished = {
-                                                onSliderDragEnd()
-                                            },
-                                            valueRange = 0f..360f
+                                            onDragStart = onSliderDragStart,
+                                            onDragEnd = onSliderDragEnd
                                         )
                                     }
-
-                                    Text("Opasitas Teks: ${(currentStyle.textOpacity * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
+                                    EffectSliderRow(
+                                        label = stringResource(R.string.editor_effect_label_opacity),
+                                        valueText = stringResource(
+                                            R.string.editor_effect_value_percent,
+                                            (currentStyle.textOpacity * 100).toInt()
+                                        ),
                                         value = currentStyle.textOpacity,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            onUpdateStyle(currentStyle.copy(textOpacity = it), false)
+                                        valueRange = 0f..1f,
+                                        onValueChange = { newOpacity ->
+                                            onUpdateStyle(
+                                                currentStyle.copy(textOpacity = newOpacity),
+                                                false
+                                            )
                                         },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = 0f..1f
+                                        onDragStart = onSliderDragStart,
+                                        onDragEnd = onSliderDragEnd
                                     )
                                 }
                             }
@@ -5905,294 +6516,444 @@ fun EffectToolPanel(
                                     val currentStyle = selectedLayer.style
                                     val strokeActive = currentStyle.strokeWidth > 0f &&
                                         currentStyle.strokeColor != AndroidColor.TRANSPARENT
-                                    EffectActiveRow(
+                                    EffectHeaderRow(
+                                        title = effectTitle(EffectType.STROKE),
                                         active = strokeActive,
-                                        onToggle = { on ->
+                                        onToggleActive = { on ->
                                             if (on) {
-                                                onUpdateStyle(currentStyle.copy(strokeColor = AndroidColor.WHITE, strokeWidth = 6f), true)
-                                            } else {
-                                                onUpdateStyle(currentStyle.copy(strokeWidth = 0f), true)
-                                            }
-                                        }
-                                    )
-
-                                    if (strokeActive) {
-                                    ColorPickerRow(
-                                        selectedColor = currentStyle.strokeColor,
-                                        onColorSelected = { col -> onUpdateStyle(currentStyle.copy(strokeColor = col), true) },
-                                        onCustomColorChange = { col -> onUpdateStyle(currentStyle.copy(strokeColor = col), false) },
-                                        onPickStart = { onSliderDragStart() },
-                                        onPickEnd = { onSliderDragEnd() },
-                                        onEyedropperClick = {
-                                            onStartEyedropper { sampledCol ->
-                                                onUpdateStyle(currentStyle.copy(strokeColor = sampledCol), true)
-                                            }
-                                        }
-                                    )
-
-                                    Text("Ketebalan Stroke: ${currentStyle.strokeWidth.toInt()} px", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
-                                        value = currentStyle.strokeWidth,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            val strokeCol = if (it > 0f && currentStyle.strokeColor == AndroidColor.TRANSPARENT) AndroidColor.BLACK else currentStyle.strokeColor
-                                            onUpdateStyle(currentStyle.copy(strokeWidth = it, strokeColor = strokeCol), false)
-                                        },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = 0f..20f
-                                    )
-
-                                    Text("Opasitas Stroke: ${(currentStyle.strokeOpacity * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
-                                        value = currentStyle.strokeOpacity,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            onUpdateStyle(currentStyle.copy(strokeOpacity = it), false)
-                                        },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = 0f..1f
-                                    )
-
-                                    // Gradasi stroke: ikuti stop/sudut gradasi warna teks.
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Stroke Ikuti Gradasi Teks",
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                        Switch(
-                                            checked = currentStyle.strokeUseGradient,
-                                            onCheckedChange = {
-                                                onUpdateStyle(
-                                                    currentStyle.copy(strokeUseGradient = it),
-                                                    true
-                                                )
-                                            }
-                                        )
-                                    }
-                                    if (currentStyle.strokeUseGradient) {
-                                        Text(
-                                            text = "Butuh gradasi teks aktif. Atur warna gradasi di tab Color.",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-
-                                    // Multi-stroke: lapis tambahan di bawah stroke utama.
-                                    val extras = currentStyle.extraStrokes.orEmpty()
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "Stroke Tambahan (${extras.size})",
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                        OutlinedButton(
-                                            onClick = {
-                                                val next = StrokeSpec(color = AndroidColor.WHITE, width = 8f)
                                                 onUpdateStyle(
                                                     currentStyle.copy(
-                                                        extraStrokes = currentStyle.extraStrokes.orEmpty() + next
+                                                        strokeColor = AndroidColor.WHITE,
+                                                        strokeWidth = 6f
                                                     ),
                                                     true
                                                 )
-                                            },
-                                            enabled = extras.size < 4,
-                                            modifier = Modifier.heightIn(min = 28.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Add,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Tambah Stroke", style = MaterialTheme.typography.labelLarge)
-                                        }
-                                    }
-
-                                    extras.forEachIndexed { index, spec ->
-                                        Card(
-                                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                                        ) {
-                                            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text("Lapis ${index + 1}", style = MaterialTheme.typography.labelSmall)
-                                                    IconButton(
-                                                        onClick = {
-                                                            val list = currentStyle.extraStrokes.orEmpty().toMutableList()
-                                                            list.removeAt(index)
-                                                            onUpdateStyle(currentStyle.copy(extraStrokes = list), true)
-                                                        },
-                                                        modifier = Modifier.size(24.dp)
-                                                    ) {
-                                                        Icon(
-                                                            Icons.Default.Close,
-                                                            contentDescription = "Hapus Lapis",
-                                                            tint = MaterialTheme.colorScheme.error,
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                    }
-                                                }
-
-                                                ColorPickerRow(
-                                                    selectedColor = spec.color,
-                                                    onColorSelected = { newColor ->
-                                                        onUpdateStyle(
-                                                            currentStyle.copy(
-                                                                extraStrokes = currentStyle.extraStrokes.orEmpty().mapIndexed { i, s ->
-                                                                    if (i == index) s.copy(color = newColor) else s
-                                                                }
-                                                            ),
-                                                            true
-                                                        )
-                                                    },
-                                                    onCustomColorChange = { newColor ->
-                                                        onUpdateStyle(
-                                                            currentStyle.copy(
-                                                                extraStrokes = currentStyle.extraStrokes.orEmpty().mapIndexed { i, s ->
-                                                                    if (i == index) s.copy(color = newColor) else s
-                                                                }
-                                                            ),
-                                                            false
-                                                        )
-                                                    },
-                                                    onPickStart = { onSliderDragStart() },
-                                                    onPickEnd = { onSliderDragEnd() },
-                                                    onEyedropperClick = {
-                                                        onStartEyedropper { sampledCol ->
-                                                            onUpdateStyle(
-                                                                currentStyle.copy(
-                                                                    extraStrokes = currentStyle.extraStrokes.orEmpty().mapIndexed { i, s ->
-                                                                        if (i == index) s.copy(color = sampledCol) else s
-                                                                    }
-                                                                ),
-                                                                true
-                                                            )
-                                                        }
-                                                    }
-                                                )
-
-                                                Text("Ketebalan: ${spec.width.toInt()} px", style = MaterialTheme.typography.bodySmall)
-                                                Slider(
-                                                    value = spec.width,
-                                                    onValueChange = { newW ->
-                                                        onSliderDragStart()
-                                                        onUpdateStyle(
-                                                            currentStyle.copy(
-                                                                extraStrokes = currentStyle.extraStrokes.orEmpty().mapIndexed { i, s ->
-                                                                    if (i == index) s.copy(width = newW) else s
-                                                                }
-                                                            ),
-                                                            false
-                                                        )
-                                                    },
-                                                    onValueChangeFinished = { onSliderDragEnd() },
-                                                    valueRange = 0f..30f
+                                            } else {
+                                                onUpdateStyle(
+                                                    currentStyle.copy(strokeWidth = 0f),
+                                                    true
                                                 )
                                             }
                                         }
-                                    }
+                                    )
+                                    if (strokeActive) {
+                                        EffectColorRow(
+                                            selectedColor = currentStyle.strokeColor,
+                                            onColorSelected = { col ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(strokeColor = col),
+                                                    true
+                                                )
+                                            },
+                                            onCustomColorChange = { col ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(strokeColor = col),
+                                                    false
+                                                )
+                                            },
+                                            onPickStart = onSliderDragStart,
+                                            onPickEnd = onSliderDragEnd,
+                                            onEyedropperClick = {
+                                                onStartEyedropper { sampledCol ->
+                                                    onUpdateStyle(
+                                                        currentStyle.copy(
+                                                            strokeColor = sampledCol
+                                                        ),
+                                                        true
+                                                    )
+                                                }
+                                            }
+                                        )
+                                        EffectSliderRow(
+                                            label = stringResource(
+                                                R.string.editor_effect_label_stroke_width
+                                            ),
+                                            valueText = stringResource(
+                                                R.string.editor_effect_value_px,
+                                                currentStyle.strokeWidth.toInt()
+                                            ),
+                                            value = currentStyle.strokeWidth,
+                                            valueRange = 0f..20f,
+                                            onValueChange = { newWidth ->
+                                                val strokeCol = if (
+                                                    newWidth > 0f &&
+                                                    currentStyle.strokeColor ==
+                                                    AndroidColor.TRANSPARENT
+                                                ) {
+                                                    AndroidColor.BLACK
+                                                } else {
+                                                    currentStyle.strokeColor
+                                                }
+                                                onUpdateStyle(
+                                                    currentStyle.copy(
+                                                        strokeWidth = newWidth,
+                                                        strokeColor = strokeCol
+                                                    ),
+                                                    false
+                                                )
+                                            },
+                                            onDragStart = onSliderDragStart,
+                                            onDragEnd = onSliderDragEnd
+                                        )
+                                        EffectSliderRow(
+                                            label = stringResource(
+                                                R.string.editor_effect_label_opacity
+                                            ),
+                                            valueText = stringResource(
+                                                R.string.editor_effect_value_percent,
+                                                (currentStyle.strokeOpacity * 100).toInt()
+                                            ),
+                                            value = currentStyle.strokeOpacity,
+                                            valueRange = 0f..1f,
+                                            onValueChange = { newOpacity ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(
+                                                        strokeOpacity = newOpacity
+                                                    ),
+                                                    false
+                                                )
+                                            },
+                                            onDragStart = onSliderDragStart,
+                                            onDragEnd = onSliderDragEnd
+                                        )
+                                        val gradientLabel = stringResource(
+                                            R.string.editor_effect_stroke_gradient
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = gradientLabel,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Switch(
+                                                checked = currentStyle.strokeUseGradient,
+                                                onCheckedChange = { onUpdateStyle(
+                                                    currentStyle.copy(
+                                                        strokeUseGradient = it
+                                                    ),
+                                                    true
+                                                ) },
+                                                modifier = Modifier.semantics {
+                                                    contentDescription = gradientLabel
+                                                }
+                                            )
+                                        }
+                                        if (currentStyle.strokeUseGradient) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.editor_effect_stroke_gradient_hint
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        val extras = currentStyle.extraStrokes.orEmpty()
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.editor_effect_extra_strokes,
+                                                    extras.size
+                                                ),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            SheetTextAction(
+                                                text = stringResource(
+                                                    R.string.editor_effect_add_extra_stroke
+                                                ),
+                                                enabled = extras.size < 4,
+                                                onClick = {
+                                                    val next = StrokeSpec(
+                                                        color = AndroidColor.WHITE,
+                                                        width = 8f
+                                                    )
+                                                    onUpdateStyle(
+                                                        currentStyle.copy(
+                                                            extraStrokes = currentStyle
+                                                                .extraStrokes
+                                                                .orEmpty() + next
+                                                        ),
+                                                        true
+                                                    )
+                                                }
+                                            )
+                                        }
+                                        extras.forEachIndexed { index, spec ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.editor_effect_extra_stroke_layer,
+                                                        index + 1
+                                                    ),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                SheetTextAction(
+                                                    text = stringResource(
+                                                        R.string.editor_effect_remove
+                                                    ),
+                                                    onClick = {
+                                                        val list = currentStyle
+                                                            .extraStrokes
+                                                            .orEmpty()
+                                                            .toMutableList()
+                                                        if (index in list.indices) {
+                                                            list.removeAt(index)
+                                                        }
+                                                        onUpdateStyle(
+                                                            currentStyle.copy(
+                                                                extraStrokes = list
+                                                            ),
+                                                            true
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                            EffectColorRow(
+                                                selectedColor = spec.color,
+                                                onColorSelected = { newColor ->
+                                                    onUpdateStyle(
+                                                        currentStyle.copy(
+                                                            extraStrokes = currentStyle
+                                                                .extraStrokes
+                                                                .orEmpty()
+                                                                .mapIndexed { i, s ->
+                                                                    if (i == index) {
+                                                                        s.copy(color = newColor)
+                                                                    } else {
+                                                                        s
+                                                                    }
+                                                                }
+                                                        ),
+                                                        true
+                                                    )
+                                                },
+                                                onCustomColorChange = { newColor ->
+                                                    onUpdateStyle(
+                                                        currentStyle.copy(
+                                                            extraStrokes = currentStyle
+                                                                .extraStrokes
+                                                                .orEmpty()
+                                                                .mapIndexed { i, s ->
+                                                                    if (i == index) {
+                                                                        s.copy(color = newColor)
+                                                                    } else {
+                                                                        s
+                                                                    }
+                                                                }
+                                                        ),
+                                                        false
+                                                    )
+                                                },
+                                                onPickStart = onSliderDragStart,
+                                                onPickEnd = onSliderDragEnd,
+                                                onEyedropperClick = {
+                                                    onStartEyedropper { sampledCol ->
+                                                        onUpdateStyle(
+                                                            currentStyle.copy(
+                                                                extraStrokes = currentStyle
+                                                                    .extraStrokes
+                                                                    .orEmpty()
+                                                                    .mapIndexed { i, s ->
+                                                                        if (i == index) {
+                                                                            s.copy(
+                                                                                color = sampledCol
+                                                                            )
+                                                                        } else {
+                                                                            s
+                                                                        }
+                                                                    }
+                                                            ),
+                                                            true
+                                                        )
+                                                    }
+                                                }
+                                            )
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_stroke_width
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_px,
+                                                    spec.width.toInt()
+                                                ),
+                                                value = spec.width,
+                                                valueRange = 0f..30f,
+                                                onValueChange = { newWidth ->
+                                                    onUpdateStyle(
+                                                        currentStyle.copy(
+                                                            extraStrokes = currentStyle
+                                                                .extraStrokes
+                                                                .orEmpty()
+                                                                .mapIndexed { i, s ->
+                                                                    if (i == index) {
+                                                                        s.copy(width = newWidth)
+                                                                    } else {
+                                                                        s
+                                                                    }
+                                                                }
+                                                        ),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
+                                        }
                                     }
                                 }
                             }
                             EffectType.DROP_SHADOW -> {
                                 if (selectedLayer is Layer.TextLayer) {
                                     val currentStyle = selectedLayer.style
-                                    val shadowActive = currentStyle.shadowColor != AndroidColor.TRANSPARENT &&
-                                        (currentStyle.shadowRadius > 0f ||
-                                         currentStyle.shadowDx != 0f ||
-                                         currentStyle.shadowDy != 0f)
-                                    EffectActiveRow(
+                                    val shadowActive =
+                                        currentStyle.shadowColor != AndroidColor.TRANSPARENT &&
+                                            (currentStyle.shadowRadius > 0f ||
+                                                currentStyle.shadowDx != 0f ||
+                                                currentStyle.shadowDy != 0f)
+                                    EffectHeaderRow(
+                                        title = effectTitle(EffectType.DROP_SHADOW),
                                         active = shadowActive,
-                                        onToggle = { on ->
+                                        onToggleActive = { on ->
                                             if (on) {
                                                 onUpdateStyle(
                                                     currentStyle.copy(
                                                         shadowColor = AndroidColor.BLACK,
-                                                        shadowRadius = 8f, shadowDx = 2f, shadowDy = 2f
+                                                        shadowRadius = 8f,
+                                                        shadowDx = 2f,
+                                                        shadowDy = 2f
                                                     ),
                                                     true
                                                 )
                                             } else {
                                                 onUpdateStyle(
-                                                    currentStyle.copy(shadowRadius = 0f, shadowDx = 0f, shadowDy = 0f),
+                                                    currentStyle.copy(
+                                                        shadowRadius = 0f,
+                                                        shadowDx = 0f,
+                                                        shadowDy = 0f
+                                                    ),
                                                     true
                                                 )
                                             }
                                         }
                                     )
-
                                     if (shadowActive) {
-                                    ColorPickerRow(
-                                        selectedColor = currentStyle.shadowColor,
-                                        onColorSelected = { col ->
-                                            onUpdateStyle(currentStyle.copy(shadowColor = col), true)
-                                        },
-                                        onCustomColorChange = { col ->
-                                            onUpdateStyle(currentStyle.copy(shadowColor = col), false)
-                                        },
-                                        onPickStart = { onSliderDragStart() },
-                                        onPickEnd = { onSliderDragEnd() },
-                                        onEyedropperClick = {
-                                            onStartEyedropper { sampledCol ->
-                                                onUpdateStyle(currentStyle.copy(shadowColor = sampledCol), true)
+                                        EffectColorRow(
+                                            selectedColor = currentStyle.shadowColor,
+                                            onColorSelected = { col ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(shadowColor = col),
+                                                    true
+                                                )
+                                            },
+                                            onCustomColorChange = { col ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(shadowColor = col),
+                                                    false
+                                                )
+                                            },
+                                            onPickStart = onSliderDragStart,
+                                            onPickEnd = onSliderDragEnd,
+                                            onEyedropperClick = {
+                                                onStartEyedropper { sampledCol ->
+                                                    onUpdateStyle(
+                                                        currentStyle.copy(
+                                                            shadowColor = sampledCol
+                                                        ),
+                                                        true
+                                                    )
+                                                }
                                             }
-                                        }
-                                    )
-
-                                    Text("Radius Blur: ${currentStyle.shadowRadius.toInt()} px", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
-                                        value = currentStyle.shadowRadius,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            val shadowCol = if (it > 0f && currentStyle.shadowColor == AndroidColor.TRANSPARENT) AndroidColor.BLACK else currentStyle.shadowColor
-                                            onUpdateStyle(currentStyle.copy(shadowRadius = it, shadowColor = shadowCol), false)
-                                        },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = 0f..30f
-                                    )
-
-                                    Text("Geser X: ${currentStyle.shadowDx.toInt()} px", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
-                                        value = currentStyle.shadowDx,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            onUpdateStyle(currentStyle.copy(shadowDx = it), false)
-                                        },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = -30f..30f
-                                    )
-
-                                    Text("Geser Y: ${currentStyle.shadowDy.toInt()} px", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
-                                        value = currentStyle.shadowDy,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            onUpdateStyle(currentStyle.copy(shadowDy = it), false)
-                                        },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = -30f..30f
-                                    )
+                                        )
+                                        EffectSliderRow(
+                                            label = stringResource(
+                                                R.string.editor_effect_label_radius
+                                            ),
+                                            valueText = stringResource(
+                                                R.string.editor_effect_value_px,
+                                                currentStyle.shadowRadius.toInt()
+                                            ),
+                                            value = currentStyle.shadowRadius,
+                                            valueRange = 0f..30f,
+                                            onValueChange = { newRadius ->
+                                                val shadowCol = if (
+                                                    newRadius > 0f &&
+                                                    currentStyle.shadowColor ==
+                                                    AndroidColor.TRANSPARENT
+                                                ) {
+                                                    AndroidColor.BLACK
+                                                } else {
+                                                    currentStyle.shadowColor
+                                                }
+                                                onUpdateStyle(
+                                                    currentStyle.copy(
+                                                        shadowRadius = newRadius,
+                                                        shadowColor = shadowCol
+                                                    ),
+                                                    false
+                                                )
+                                            },
+                                            onDragStart = onSliderDragStart,
+                                            onDragEnd = onSliderDragEnd
+                                        )
+                                        EffectSliderRow(
+                                            label = stringResource(
+                                                R.string.editor_effect_label_x
+                                            ),
+                                            valueText = stringResource(
+                                                R.string.editor_effect_value_px,
+                                                currentStyle.shadowDx.toInt()
+                                            ),
+                                            value = currentStyle.shadowDx,
+                                            valueRange = -30f..30f,
+                                            onValueChange = { newDx ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(shadowDx = newDx),
+                                                    false
+                                                )
+                                            },
+                                            onDragStart = onSliderDragStart,
+                                            onDragEnd = onSliderDragEnd
+                                        )
+                                        EffectSliderRow(
+                                            label = stringResource(
+                                                R.string.editor_effect_label_y
+                                            ),
+                                            valueText = stringResource(
+                                                R.string.editor_effect_value_px,
+                                                currentStyle.shadowDy.toInt()
+                                            ),
+                                            value = currentStyle.shadowDy,
+                                            valueRange = -30f..30f,
+                                            onValueChange = { newDy ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(shadowDy = newDy),
+                                                    false
+                                                )
+                                            },
+                                            onDragStart = onSliderDragStart,
+                                            onDragEnd = onSliderDragEnd
+                                        )
                                     }
                                 }
                             }
@@ -6200,194 +6961,299 @@ fun EffectToolPanel(
                                 if (selectedLayer is Layer.TextLayer) {
                                     val currentStyle = selectedLayer.style
                                     val motionActive = currentStyle.motionBlurRadius > 0f
-                                    EffectActiveRow(
+                                    EffectHeaderRow(
+                                        title = effectTitle(EffectType.MOTION_BLUR),
                                         active = motionActive,
-                                        onToggle = { on ->
+                                        onToggleActive = { on ->
                                             onUpdateStyle(
-                                                currentStyle.copy(motionBlurRadius = if (on) 20f else 0f),
+                                                currentStyle.copy(
+                                                    motionBlurRadius = if (on) 20f else 0f
+                                                ),
                                                 true
                                             )
                                         }
                                     )
-
                                     if (motionActive) {
-                                    Text("Kekuatan: ${currentStyle.motionBlurRadius.toInt()} px", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
-                                        value = currentStyle.motionBlurRadius,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            onUpdateStyle(currentStyle.copy(motionBlurRadius = it), false)
-                                        },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = 0f..100f
-                                    )
-
-                                    Text("Arah: ${currentStyle.motionBlurAngle.toInt()}°", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
-                                        value = currentStyle.motionBlurAngle,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            onUpdateStyle(currentStyle.copy(motionBlurAngle = it), false)
-                                        },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = 0f..360f
-                                    )
+                                        EffectSliderRow(
+                                            label = stringResource(
+                                                R.string.editor_effect_label_strength
+                                            ),
+                                            valueText = stringResource(
+                                                R.string.editor_effect_value_px,
+                                                currentStyle.motionBlurRadius.toInt()
+                                            ),
+                                            value = currentStyle.motionBlurRadius,
+                                            valueRange = 0f..100f,
+                                            onValueChange = { newStrength ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(
+                                                        motionBlurRadius = newStrength
+                                                    ),
+                                                    false
+                                                )
+                                            },
+                                            onDragStart = onSliderDragStart,
+                                            onDragEnd = onSliderDragEnd
+                                        )
+                                        EffectSliderRow(
+                                            label = stringResource(
+                                                R.string.editor_effect_label_angle
+                                            ),
+                                            valueText = stringResource(
+                                                R.string.editor_effect_value_degree,
+                                                currentStyle.motionBlurAngle.toInt()
+                                            ),
+                                            value = currentStyle.motionBlurAngle,
+                                            valueRange = 0f..360f,
+                                            onValueChange = { newAngle ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(
+                                                        motionBlurAngle = newAngle
+                                                    ),
+                                                    false
+                                                )
+                                            },
+                                            onDragStart = onSliderDragStart,
+                                            onDragEnd = onSliderDragEnd
+                                        )
                                     }
                                 }
                             }
                             EffectType.GLOW -> {
                                 if (selectedLayer is Layer.TextLayer) {
                                     val currentStyle = selectedLayer.style
-                                    val glowActive = currentStyle.glowColor != AndroidColor.TRANSPARENT &&
-                                        currentStyle.glowRadius > 0f
-                                    EffectActiveRow(
+                                    val glowActive =
+                                        currentStyle.glowColor != AndroidColor.TRANSPARENT &&
+                                            currentStyle.glowRadius > 0f
+                                    EffectHeaderRow(
+                                        title = effectTitle(EffectType.GLOW),
                                         active = glowActive,
-                                        onToggle = { on ->
+                                        onToggleActive = { on ->
                                             if (on) {
-                                                onUpdateStyle(currentStyle.copy(glowColor = AndroidColor.WHITE, glowRadius = 12f), true)
+                                                onUpdateStyle(
+                                                    currentStyle.copy(
+                                                        glowColor = AndroidColor.WHITE,
+                                                        glowRadius = 12f
+                                                    ),
+                                                    true
+                                                )
                                             } else {
-                                                onUpdateStyle(currentStyle.copy(glowRadius = 0f), true)
+                                                onUpdateStyle(
+                                                    currentStyle.copy(glowRadius = 0f),
+                                                    true
+                                                )
                                             }
                                         }
                                     )
-
                                     if (glowActive) {
-                                    ColorPickerRow(
-                                        selectedColor = currentStyle.glowColor,
-                                        onColorSelected = { col ->
-                                            onUpdateStyle(currentStyle.copy(glowColor = col), true)
-                                        },
-                                        onCustomColorChange = { col ->
-                                            onUpdateStyle(currentStyle.copy(glowColor = col), false)
-                                        },
-                                        onPickStart = { onSliderDragStart() },
-                                        onPickEnd = { onSliderDragEnd() },
-                                        onEyedropperClick = {
-                                            onStartEyedropper { sampledCol ->
-                                                onUpdateStyle(currentStyle.copy(glowColor = sampledCol), true)
+                                        EffectColorRow(
+                                            selectedColor = currentStyle.glowColor,
+                                            onColorSelected = { col ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(glowColor = col),
+                                                    true
+                                                )
+                                            },
+                                            onCustomColorChange = { col ->
+                                                onUpdateStyle(
+                                                    currentStyle.copy(glowColor = col),
+                                                    false
+                                                )
+                                            },
+                                            onPickStart = onSliderDragStart,
+                                            onPickEnd = onSliderDragEnd,
+                                            onEyedropperClick = {
+                                                onStartEyedropper { sampledCol ->
+                                                    onUpdateStyle(
+                                                        currentStyle.copy(glowColor = sampledCol),
+                                                        true
+                                                    )
+                                                }
                                             }
-                                        }
-                                    )
-
-                                    Text("Radius: ${currentStyle.glowRadius.toInt()} px", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
-                                        value = currentStyle.glowRadius,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            val glowCol = if (it > 0f && currentStyle.glowColor == AndroidColor.TRANSPARENT) AndroidColor.WHITE else currentStyle.glowColor
-                                            onUpdateStyle(currentStyle.copy(glowRadius = it, glowColor = glowCol), false)
-                                        },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = 0f..30f
-                                    )
+                                        )
+                                        EffectSliderRow(
+                                            label = stringResource(
+                                                R.string.editor_effect_label_radius
+                                            ),
+                                            valueText = stringResource(
+                                                R.string.editor_effect_value_px,
+                                                currentStyle.glowRadius.toInt()
+                                            ),
+                                            value = currentStyle.glowRadius,
+                                            valueRange = 0f..30f,
+                                            onValueChange = { newRadius ->
+                                                val glowCol = if (
+                                                    newRadius > 0f &&
+                                                    currentStyle.glowColor ==
+                                                    AndroidColor.TRANSPARENT
+                                                ) {
+                                                    AndroidColor.WHITE
+                                                } else {
+                                                    currentStyle.glowColor
+                                                }
+                                                onUpdateStyle(
+                                                    currentStyle.copy(
+                                                        glowRadius = newRadius,
+                                                        glowColor = glowCol
+                                                    ),
+                                                    false
+                                                )
+                                            },
+                                            onDragStart = onSliderDragStart,
+                                            onDragEnd = onSliderDragEnd
+                                        )
                                     }
                                 }
                             }
                             EffectType.IMAGE_TONE -> {
-                                if (selectedLayer is Layer.ImageLayer && onUpdateImageLayer != null) {
-                                    Text("Keabuan: ${(selectedLayer.grayscale * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
+                                if (selectedLayer is Layer.ImageLayer &&
+                                    onUpdateImageLayer != null
+                                ) {
+                                    EffectHeaderRow(title = effectTitle(EffectType.IMAGE_TONE))
+                                    EffectSliderRow(
+                                        label = stringResource(
+                                            R.string.editor_effect_label_grayscale
+                                        ),
+                                        valueText = stringResource(
+                                            R.string.editor_effect_value_percent,
+                                            (selectedLayer.grayscale * 100).toInt()
+                                        ),
                                         value = selectedLayer.grayscale,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            onUpdateImageLayer(selectedLayer.copy(grayscale = it), false)
+                                        valueRange = 0f..1f,
+                                        onValueChange = { newGray ->
+                                            onUpdateImageLayer(
+                                                selectedLayer.copy(grayscale = newGray),
+                                                false
+                                            )
                                         },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = 0f..1f
+                                        onDragStart = onSliderDragStart,
+                                        onDragEnd = onSliderDragEnd
                                     )
-
-                                    Text("Kecerahan: ${(selectedLayer.brightness * 100).toInt()}", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
+                                    EffectSliderRow(
+                                        label = stringResource(
+                                            R.string.editor_effect_label_brightness
+                                        ),
+                                        valueText = (selectedLayer.brightness * 100)
+                                            .toInt()
+                                            .toString(),
                                         value = selectedLayer.brightness,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            onUpdateImageLayer(selectedLayer.copy(brightness = it), false)
+                                        valueRange = -1f..1f,
+                                        onValueChange = { newBrightness ->
+                                            onUpdateImageLayer(
+                                                selectedLayer.copy(brightness = newBrightness),
+                                                false
+                                            )
                                         },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = -1f..1f
+                                        onDragStart = onSliderDragStart,
+                                        onDragEnd = onSliderDragEnd
                                     )
-
-                                    Text("Kontras: ${(selectedLayer.contrast * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
+                                    EffectSliderRow(
+                                        label = stringResource(
+                                            R.string.editor_effect_label_contrast
+                                        ),
+                                        valueText = stringResource(
+                                            R.string.editor_effect_value_percent,
+                                            (selectedLayer.contrast * 100).toInt()
+                                        ),
                                         value = selectedLayer.contrast,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            onUpdateImageLayer(selectedLayer.copy(contrast = it), false)
+                                        valueRange = 0f..2f,
+                                        onValueChange = { newContrast ->
+                                            onUpdateImageLayer(
+                                                selectedLayer.copy(contrast = newContrast),
+                                                false
+                                            )
                                         },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = 0f..2f
+                                        onDragStart = onSliderDragStart,
+                                        onDragEnd = onSliderDragEnd
                                     )
-
-                                    OutlinedButton(
+                                    SheetTextAction(
+                                        text = stringResource(
+                                            R.string.editor_effect_reset_tone
+                                        ),
                                         onClick = {
                                             onSliderDragStart()
                                             onUpdateImageLayer(
-                                                selectedLayer.copy(grayscale = 0f, brightness = 0f, contrast = 1f),
+                                                selectedLayer.copy(
+                                                    grayscale = 0f,
+                                                    brightness = 0f,
+                                                    contrast = 1f
+                                                ),
                                                 false
                                             )
                                             onSliderDragEnd()
                                         },
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
-                                    ) {
-                                        Text("Atur Ulang Tone")
-                                    }
+                                        modifier = Modifier.align(Alignment.End)
+                                    )
                                 }
                             }
                             EffectType.IMAGE_MOTION_BLUR -> {
-                                if (selectedLayer is Layer.ImageLayer && onUpdateImageLayer != null) {
+                                if (selectedLayer is Layer.ImageLayer &&
+                                    onUpdateImageLayer != null
+                                ) {
                                     val motionActive = selectedLayer.motionBlurRadius > 0f
-                                    EffectActiveRow(
+                                    EffectHeaderRow(
+                                        title = effectTitle(EffectType.IMAGE_MOTION_BLUR),
                                         active = motionActive,
-                                        onToggle = { on ->
-                                            onUpdateImageLayer(selectedLayer.copy(motionBlurRadius = if (on) 20f else 0f), true)
+                                        onToggleActive = { on ->
+                                            onUpdateImageLayer(
+                                                selectedLayer.copy(
+                                                    motionBlurRadius = if (on) 20f else 0f
+                                                ),
+                                                true
+                                            )
                                             onSliderDragEnd()
                                         }
                                     )
-
                                     if (motionActive) {
-                                    Text("Kekuatan: ${selectedLayer.motionBlurRadius.toInt()} px", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
-                                        value = selectedLayer.motionBlurRadius,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            onUpdateImageLayer(selectedLayer.copy(motionBlurRadius = it), false)
-                                        },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = 0f..80f
-                                    )
-
-                                    Text("Arah: ${selectedLayer.motionBlurAngle.toInt()}°", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
-                                        value = selectedLayer.motionBlurAngle,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            onUpdateImageLayer(selectedLayer.copy(motionBlurAngle = it), false)
-                                        },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = 0f..360f
-                                    )
-                                    Text(
-                                        text = "Pratinjau muncul setelah slider dilepas.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                        EffectSliderRow(
+                                            label = stringResource(
+                                                R.string.editor_effect_label_strength
+                                            ),
+                                            valueText = stringResource(
+                                                R.string.editor_effect_value_px,
+                                                selectedLayer.motionBlurRadius.toInt()
+                                            ),
+                                            value = selectedLayer.motionBlurRadius,
+                                            valueRange = 0f..80f,
+                                            onValueChange = { newStrength ->
+                                                onUpdateImageLayer(
+                                                    selectedLayer.copy(
+                                                        motionBlurRadius = newStrength
+                                                    ),
+                                                    false
+                                                )
+                                            },
+                                            onDragStart = onSliderDragStart,
+                                            onDragEnd = onSliderDragEnd
+                                        )
+                                        EffectSliderRow(
+                                            label = stringResource(
+                                                R.string.editor_effect_label_angle
+                                            ),
+                                            valueText = stringResource(
+                                                R.string.editor_effect_value_degree,
+                                                selectedLayer.motionBlurAngle.toInt()
+                                            ),
+                                            value = selectedLayer.motionBlurAngle,
+                                            valueRange = 0f..360f,
+                                            onValueChange = { newAngle ->
+                                                onUpdateImageLayer(
+                                                    selectedLayer.copy(
+                                                        motionBlurAngle = newAngle
+                                                    ),
+                                                    false
+                                                )
+                                            },
+                                            onDragStart = onSliderDragStart,
+                                            onDragEnd = onSliderDragEnd
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.editor_effect_preview_after_release
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             }
@@ -6396,95 +7262,209 @@ fun EffectToolPanel(
                                     is Layer.TextLayer -> {
                                         val st = selectedLayer.style
                                         val radialActive = st.radialBlurStrength > 0f
-                                        EffectActiveRow(
+                                        EffectHeaderRow(
+                                            title = effectTitle(EffectType.RADIAL_BLUR),
                                             active = radialActive,
-                                            onToggle = { on ->
-                                                onUpdateStyle(st.copy(radialBlurStrength = if (on) 0.5f else 0f), true)
+                                            onToggleActive = { on ->
+                                                onUpdateStyle(
+                                                    st.copy(
+                                                        radialBlurStrength = if (on) 0.5f else 0f
+                                                    ),
+                                                    true
+                                                )
                                             }
                                         )
-
                                         if (radialActive) {
-                                        Text(
-                                            "Pusat blur di tengah teks.",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        OptionCycler(
-                                            label = "Mode",
-                                            options = com.mochits.app.model.RadialBlurMode.values().toList(),
-                                            selected = st.radialBlurMode,
-                                            onSelect = { onUpdateStyle(st.copy(radialBlurMode = it), true) },
-                                            labelOf = { it.label }
-                                        )
-                                        Text("Kekuatan: ${(st.radialBlurStrength * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                                        Slider(
-                                            value = st.radialBlurStrength,
-                                            onValueChange = {
-                                                onSliderDragStart()
-                                                onUpdateStyle(st.copy(radialBlurStrength = it), false)
-                                            },
-                                            onValueChangeFinished = { onSliderDragEnd() },
-                                            valueRange = 0f..1f
-                                        )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.editor_effect_radial_text_hint
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement =
+                                                    Arrangement.spacedBy(Spacing.sm),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.editor_effect_label_mode
+                                                    ),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.width(
+                                                        Dimens.editorEffectSliderLabelWidth
+                                                    )
+                                                )
+                                                EffectSegmentedChoice(
+                                                    options = RadialBlurMode.values().toList(),
+                                                    selected = st.radialBlurMode,
+                                                    labelOf = { it.label },
+                                                    onSelect = { mode ->
+                                                        onUpdateStyle(
+                                                            st.copy(radialBlurMode = mode),
+                                                            true
+                                                        )
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_strength
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_percent,
+                                                    (st.radialBlurStrength * 100).toInt()
+                                                ),
+                                                value = st.radialBlurStrength,
+                                                valueRange = 0f..1f,
+                                                onValueChange = { newStrength ->
+                                                    onUpdateStyle(
+                                                        st.copy(
+                                                            radialBlurStrength = newStrength
+                                                        ),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
                                         }
                                     }
                                     is Layer.ImageLayer -> if (onUpdateImageLayer != null) {
-                                        val radialActive = selectedLayer.radialBlurStrength > 0f
-                                        EffectActiveRow(
+                                        val radialActive =
+                                            selectedLayer.radialBlurStrength > 0f
+                                        EffectHeaderRow(
+                                            title = effectTitle(EffectType.RADIAL_BLUR),
                                             active = radialActive,
-                                            onToggle = { on ->
-                                                onUpdateImageLayer(selectedLayer.copy(radialBlurStrength = if (on) 0.5f else 0f), true)
+                                            onToggleActive = { on ->
+                                                onUpdateImageLayer(
+                                                    selectedLayer.copy(
+                                                        radialBlurStrength = if (on) {
+                                                            0.5f
+                                                        } else {
+                                                            0f
+                                                        }
+                                                    ),
+                                                    true
+                                                )
                                                 onSliderDragEnd()
                                             }
                                         )
-
                                         if (radialActive) {
-                                        Text(
-                                            "Pusat blur di titik kontrol.",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                        OptionCycler(
-                                            label = "Mode",
-                                            options = com.mochits.app.model.RadialBlurMode.values().toList(),
-                                            selected = selectedLayer.radialBlurMode,
-                                            onSelect = {
-                                                onSliderDragStart()
-                                                onUpdateImageLayer(selectedLayer.copy(radialBlurMode = it), true)
-                                                onSliderDragEnd()
-                                            },
-                                            labelOf = { it.label }
-                                        )
-                                        Text("Kekuatan: ${(selectedLayer.radialBlurStrength * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                                        Slider(
-                                            value = selectedLayer.radialBlurStrength,
-                                            onValueChange = {
-                                                onSliderDragStart()
-                                                onUpdateImageLayer(selectedLayer.copy(radialBlurStrength = it), false)
-                                            },
-                                            onValueChangeFinished = { onSliderDragEnd() },
-                                            valueRange = 0f..1f
-                                        )
-                                        Text("Pusat X: ${(selectedLayer.radialBlurCenterX * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                                        Slider(
-                                            value = selectedLayer.radialBlurCenterX,
-                                            onValueChange = {
-                                                onSliderDragStart()
-                                                onUpdateImageLayer(selectedLayer.copy(radialBlurCenterX = it), false)
-                                            },
-                                            onValueChangeFinished = { onSliderDragEnd() },
-                                            valueRange = 0f..1f
-                                        )
-                                        Text("Pusat Y: ${(selectedLayer.radialBlurCenterY * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                                        Slider(
-                                            value = selectedLayer.radialBlurCenterY,
-                                            onValueChange = {
-                                                onSliderDragStart()
-                                                onUpdateImageLayer(selectedLayer.copy(radialBlurCenterY = it), false)
-                                            },
-                                            onValueChangeFinished = { onSliderDragEnd() },
-                                            valueRange = 0f..1f
-                                        )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.editor_effect_radial_image_hint
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement =
+                                                    Arrangement.spacedBy(Spacing.sm),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.editor_effect_label_mode
+                                                    ),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    modifier = Modifier.width(
+                                                        Dimens.editorEffectSliderLabelWidth
+                                                    )
+                                                )
+                                                EffectSegmentedChoice(
+                                                    options = RadialBlurMode.values().toList(),
+                                                    selected = selectedLayer.radialBlurMode,
+                                                    labelOf = { it.label },
+                                                    onSelect = { mode ->
+                                                        onSliderDragStart()
+                                                        onUpdateImageLayer(
+                                                            selectedLayer.copy(
+                                                                radialBlurMode = mode
+                                                            ),
+                                                            true
+                                                        )
+                                                        onSliderDragEnd()
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_strength
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_percent,
+                                                    (selectedLayer.radialBlurStrength * 100)
+                                                        .toInt()
+                                                ),
+                                                value = selectedLayer.radialBlurStrength,
+                                                valueRange = 0f..1f,
+                                                onValueChange = { newStrength ->
+                                                    onUpdateImageLayer(
+                                                        selectedLayer.copy(
+                                                            radialBlurStrength = newStrength
+                                                        ),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_center_x
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_percent,
+                                                    (selectedLayer.radialBlurCenterX * 100)
+                                                        .toInt()
+                                                ),
+                                                value = selectedLayer.radialBlurCenterX,
+                                                valueRange = 0f..1f,
+                                                onValueChange = { newCenterX ->
+                                                    onUpdateImageLayer(
+                                                        selectedLayer.copy(
+                                                            radialBlurCenterX = newCenterX
+                                                        ),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_center_y
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_percent,
+                                                    (selectedLayer.radialBlurCenterY * 100)
+                                                        .toInt()
+                                                ),
+                                                value = selectedLayer.radialBlurCenterY,
+                                                valueRange = 0f..1f,
+                                                onValueChange = { newCenterY ->
+                                                    onUpdateImageLayer(
+                                                        selectedLayer.copy(
+                                                            radialBlurCenterY = newCenterY
+                                                        ),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
                                         }
                                     }
                                 }
@@ -6493,341 +7473,548 @@ fun EffectToolPanel(
                                 when (selectedLayer) {
                                     is Layer.TextLayer -> {
                                         val st = selectedLayer.style
-                                        val textureActive = st.texturePreset != com.mochits.app.model.TexturePreset.NONE &&
-                                            st.textureStrength > 0f
-                                        EffectActiveRow(
+                                        val textureActive =
+                                            st.texturePreset != TexturePreset.NONE &&
+                                                st.textureStrength > 0f
+                                        EffectHeaderRow(
+                                            title = effectTitle(EffectType.TEXTURE),
                                             active = textureActive,
-                                            onToggle = { on ->
+                                            onToggleActive = { on ->
                                                 if (on) {
-                                                    val preset = if (st.texturePreset == com.mochits.app.model.TexturePreset.NONE) {
-                                                        com.mochits.app.model.TexturePreset.PAPER
-                                                    } else st.texturePreset
-                                                    onUpdateStyle(st.copy(texturePreset = preset, textureStrength = 0.6f), true)
-                                                } else {
-                                                    onUpdateStyle(st.copy(textureStrength = 0f), true)
-                                                }
-                                            }
-                                        )
-
-                                        if (textureActive) {
-                                        Text("Template", style = MaterialTheme.typography.labelLarge)
-                                        TexturePresetGrid(
-                                            selected = st.texturePreset,
-                                            tint = st.textureColor,
-                                            onSelect = { preset ->
-                                                onUpdateStyle(
-                                                    st.copy(
-                                                        texturePreset = preset,
-                                                        textureStrength = if (st.textureStrength > 0f) st.textureStrength else 0.6f
-                                                    ),
-                                                    true
-                                                )
-                                            }
-                                        )
-                                        Text("Kekuatan: ${(st.textureStrength * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                                        Slider(
-                                            value = st.textureStrength,
-                                            onValueChange = {
-                                                onSliderDragStart()
-                                                onUpdateStyle(st.copy(textureStrength = it), false)
-                                            },
-                                            onValueChangeFinished = { onSliderDragEnd() },
-                                            valueRange = 0f..1f
-                                        )
-                                        Text("Skala: ${String.format(java.util.Locale.US, "%.1f", st.textureScale)}x", style = MaterialTheme.typography.bodySmall)
-                                        Slider(
-                                            value = st.textureScale,
-                                            onValueChange = {
-                                                onSliderDragStart()
-                                                onUpdateStyle(st.copy(textureScale = it), false)
-                                            },
-                                            onValueChangeFinished = { onSliderDragEnd() },
-                                            valueRange = 0.5f..4f
-                                        )
-                                        TextureAngleRow(
-                                            angleDeg = st.textureAngle,
-                                            onAngleChange = {
-                                                onSliderDragStart()
-                                                onUpdateStyle(st.copy(textureAngle = it), false)
-                                            },
-                                            onSliderStart = { onSliderDragStart() },
-                                            onSliderEnd = { onSliderDragEnd() }
-                                        )
-
-                                        // Warna pattern: transparan = shading netral;
-                                        // berwarna = halftone/garis/titik memakai warna ini.
-                                        Text(
-                                            "Warna (transparan = netral)",
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                        ColorPickerRow(
-                                            selectedColor = st.textureColor,
-                                            onColorSelected = { onUpdateStyle(st.copy(textureColor = it), true) },
-                                            onCustomColorChange = { onUpdateStyle(st.copy(textureColor = it), false) },
-                                            onPickStart = { onSliderDragStart() },
-                                            onPickEnd = { onSliderDragEnd() },
-                                            onEyedropperClick = {
-                                                onStartEyedropper { c ->
-                                                    onUpdateStyle(st.copy(textureColor = c), true)
-                                                }
-                                            }
-                                        )
-
-                                        // Impor texture sendiri (gambar dari galeri):
-                                        // disimpan ke folder proyek & dipakai sebagai tile.
-                                        OutlinedButton(
-                                            onClick = {
-                                                textureImportLauncher.launch(
-                                                    androidx.activity.result.PickVisualMediaRequest(
-                                                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                                                    val preset = if (
+                                                        st.texturePreset == TexturePreset.NONE
+                                                    ) {
+                                                        TexturePreset.PAPER
+                                                    } else {
+                                                        st.texturePreset
+                                                    }
+                                                    onUpdateStyle(
+                                                        st.copy(
+                                                            texturePreset = preset,
+                                                            textureStrength = 0.6f
+                                                        ),
+                                                        true
                                                     )
+                                                } else {
+                                                    onUpdateStyle(
+                                                        st.copy(textureStrength = 0f),
+                                                        true
+                                                    )
+                                                }
+                                            }
+                                        )
+                                        if (textureActive) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.editor_effect_texture_template
+                                                ),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            EffectTexturePresetRow(
+                                                selected = st.texturePreset,
+                                                tint = st.textureColor,
+                                                onSelect = { preset ->
+                                                    onUpdateStyle(
+                                                        st.copy(
+                                                            texturePreset = preset,
+                                                            textureStrength = if (
+                                                                st.textureStrength > 0f
+                                                            ) {
+                                                                st.textureStrength
+                                                            } else {
+                                                                0.6f
+                                                            }
+                                                        ),
+                                                        true
+                                                    )
+                                                }
+                                            )
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_strength
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_percent,
+                                                    (st.textureStrength * 100).toInt()
+                                                ),
+                                                value = st.textureStrength,
+                                                valueRange = 0f..1f,
+                                                onValueChange = { newStrength ->
+                                                    onUpdateStyle(
+                                                        st.copy(textureStrength = newStrength),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_scale
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_scale,
+                                                    String.format(
+                                                        java.util.Locale.US,
+                                                        "%.1f",
+                                                        st.textureScale
+                                                    )
+                                                ),
+                                                value = st.textureScale,
+                                                valueRange = 0.5f..4f,
+                                                onValueChange = { newScale ->
+                                                    onUpdateStyle(
+                                                        st.copy(textureScale = newScale),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_rotation
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_degree,
+                                                    st.textureAngle.toInt()
+                                                ),
+                                                value = st.textureAngle.coerceIn(-180f, 180f),
+                                                valueRange = -180f..180f,
+                                                onValueChange = { newAngle ->
+                                                    onUpdateStyle(
+                                                        st.copy(textureAngle = newAngle),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.editor_effect_texture_color
+                                                ),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            EffectColorRow(
+                                                selectedColor = st.textureColor,
+                                                onColorSelected = { col ->
+                                                    onUpdateStyle(
+                                                        st.copy(textureColor = col),
+                                                        true
+                                                    )
+                                                },
+                                                onCustomColorChange = { col ->
+                                                    onUpdateStyle(
+                                                        st.copy(textureColor = col),
+                                                        false
+                                                    )
+                                                },
+                                                onPickStart = onSliderDragStart,
+                                                onPickEnd = onSliderDragEnd,
+                                                onEyedropperClick = {
+                                                    onStartEyedropper { sampledCol ->
+                                                        onUpdateStyle(
+                                                            st.copy(textureColor = sampledCol),
+                                                            true
+                                                        )
+                                                    }
+                                                }
+                                            )
+                                            SheetTextAction(
+                                                text = stringResource(
+                                                    if (st.texturePreset == TexturePreset.CUSTOM) {
+                                                        R.string.editor_effect_texture_replace
+                                                    } else {
+                                                        R.string.editor_effect_texture_import
+                                                    }
+                                                ),
+                                                onClick = launchTextureImport,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            if (st.texturePreset == TexturePreset.CUSTOM &&
+                                                st.textureAsset == null
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string.editor_effect_texture_custom_hint
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color =
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
-                                            },
-                                            modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Add,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                if (st.texturePreset == com.mochits.app.model.TexturePreset.CUSTOM)
-                                                    "Ganti Texture Imporan"
-                                                else "Impor Texture dari Galeri",
-                                                style = MaterialTheme.typography.labelLarge
-                                            )
-                                        }
-                                        if (st.texturePreset == com.mochits.app.model.TexturePreset.CUSTOM && st.textureAsset == null) {
-                                            Text(
-                                                "Pilih gambar dulu lewat tombol impor.",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
+                                            }
                                         }
                                     }
                                     is Layer.ImageLayer -> if (onUpdateImageLayer != null) {
-                                        val textureActive = selectedLayer.texturePreset != com.mochits.app.model.TexturePreset.NONE &&
-                                            selectedLayer.textureStrength > 0f
-                                        EffectActiveRow(
+                                        val textureActive =
+                                            selectedLayer.texturePreset != TexturePreset.NONE &&
+                                                selectedLayer.textureStrength > 0f
+                                        EffectHeaderRow(
+                                            title = effectTitle(EffectType.TEXTURE),
                                             active = textureActive,
-                                            onToggle = { on ->
+                                            onToggleActive = { on ->
                                                 if (on) {
-                                                    val preset = if (selectedLayer.texturePreset == com.mochits.app.model.TexturePreset.NONE) {
-                                                        com.mochits.app.model.TexturePreset.PAPER
-                                                    } else selectedLayer.texturePreset
-                                                    onUpdateImageLayer(selectedLayer.copy(texturePreset = preset, textureStrength = 0.6f), true)
-                                                } else {
-                                                    onUpdateImageLayer(selectedLayer.copy(textureStrength = 0f), true)
-                                                }
-                                                onSliderDragEnd()
-                                            }
-                                        )
-
-                                        if (textureActive) {
-                                        Text("Template", style = MaterialTheme.typography.labelLarge)
-                                        TexturePresetGrid(
-                                            selected = selectedLayer.texturePreset,
-                                            tint = selectedLayer.textureColor,
-                                            onSelect = { preset ->
-                                                onSliderDragStart()
-                                                onUpdateImageLayer(
-                                                    selectedLayer.copy(
-                                                        texturePreset = preset,
-                                                        textureStrength = if (selectedLayer.textureStrength > 0f) selectedLayer.textureStrength else 0.6f
-                                                    ),
-                                                    false
-                                                )
-                                                onSliderDragEnd()
-                                            }
-                                        )
-                                        Text("Kekuatan: ${(selectedLayer.textureStrength * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                                        Slider(
-                                            value = selectedLayer.textureStrength,
-                                            onValueChange = {
-                                                onSliderDragStart()
-                                                onUpdateImageLayer(selectedLayer.copy(textureStrength = it), false)
-                                            },
-                                            onValueChangeFinished = { onSliderDragEnd() },
-                                            valueRange = 0f..1f
-                                        )
-                                        Text("Skala: ${String.format(java.util.Locale.US, "%.1f", selectedLayer.textureScale)}x", style = MaterialTheme.typography.bodySmall)
-                                        Slider(
-                                            value = selectedLayer.textureScale,
-                                            onValueChange = {
-                                                onSliderDragStart()
-                                                onUpdateImageLayer(selectedLayer.copy(textureScale = it), false)
-                                            },
-                                            onValueChangeFinished = { onSliderDragEnd() },
-                                            valueRange = 0.5f..4f
-                                        )
-                                        TextureAngleRow(
-                                            angleDeg = selectedLayer.textureAngle,
-                                            onAngleChange = {
-                                                onSliderDragStart()
-                                                onUpdateImageLayer(selectedLayer.copy(textureAngle = it), false)
-                                            },
-                                            onSliderStart = { onSliderDragStart() },
-                                            onSliderEnd = { onSliderDragEnd() }
-                                        )
-
-                                        // Warna pattern (grain/kertas/kanvas/halftone/garis/titik).
-                                        Text(
-                                            "Warna (transparan = netral)",
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                        ColorPickerRow(
-                                            selectedColor = selectedLayer.textureColor,
-                                            onColorSelected = {
-                                                onUpdateImageLayer(selectedLayer.copy(textureColor = it), false)
-                                            },
-                                            onCustomColorChange = {
-                                                onUpdateImageLayer(selectedLayer.copy(textureColor = it), false)
-                                            },
-                                            onPickStart = { onSliderDragStart() },
-                                            onPickEnd = { onSliderDragEnd() },
-                                            onEyedropperClick = {
-                                                onStartEyedropper { c ->
-                                                    onUpdateImageLayer(selectedLayer.copy(textureColor = c), false)
-                                                }
-                                            }
-                                        )
-
-                                        // Impor texture sendiri: tile gambar galeri.
-                                        OutlinedButton(
-                                            onClick = {
-                                                textureImportLauncher.launch(
-                                                    androidx.activity.result.PickVisualMediaRequest(
-                                                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
+                                                    val preset = if (
+                                                        selectedLayer.texturePreset ==
+                                                        TexturePreset.NONE
+                                                    ) {
+                                                        TexturePreset.PAPER
+                                                    } else {
+                                                        selectedLayer.texturePreset
+                                                    }
+                                                    onUpdateImageLayer(
+                                                        selectedLayer.copy(
+                                                            texturePreset = preset,
+                                                            textureStrength = 0.6f
+                                                        ),
+                                                        true
                                                     )
-                                                )
-                                            },
-                                            modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp)
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Add,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text(
-                                                if (selectedLayer.texturePreset == com.mochits.app.model.TexturePreset.CUSTOM)
-                                                    "Ganti Texture Imporan"
-                                                else "Impor Texture dari Galeri",
-                                                style = MaterialTheme.typography.labelLarge
-                                            )
-                                        }
-                                        Text(
-                                            "Hasil muncul setelah slider dilepas.",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                } else {
+                                                    onUpdateImageLayer(
+                                                        selectedLayer.copy(
+                                                            textureStrength = 0f
+                                                        ),
+                                                        true
+                                                    )
+                                                }
+                                                onSliderDragEnd()
+                                            }
                                         )
+                                        if (textureActive) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.editor_effect_texture_template
+                                                ),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            EffectTexturePresetRow(
+                                                selected = selectedLayer.texturePreset,
+                                                tint = selectedLayer.textureColor,
+                                                onSelect = { preset ->
+                                                    onSliderDragStart()
+                                                    onUpdateImageLayer(
+                                                        selectedLayer.copy(
+                                                            texturePreset = preset,
+                                                            textureStrength = if (
+                                                                selectedLayer.textureStrength > 0f
+                                                            ) {
+                                                                selectedLayer.textureStrength
+                                                            } else {
+                                                                0.6f
+                                                            }
+                                                        ),
+                                                        false
+                                                    )
+                                                    onSliderDragEnd()
+                                                }
+                                            )
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_strength
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_percent,
+                                                    (selectedLayer.textureStrength * 100)
+                                                        .toInt()
+                                                ),
+                                                value = selectedLayer.textureStrength,
+                                                valueRange = 0f..1f,
+                                                onValueChange = { newStrength ->
+                                                    onUpdateImageLayer(
+                                                        selectedLayer.copy(
+                                                            textureStrength = newStrength
+                                                        ),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_scale
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_scale,
+                                                    String.format(
+                                                        java.util.Locale.US,
+                                                        "%.1f",
+                                                        selectedLayer.textureScale
+                                                    )
+                                                ),
+                                                value = selectedLayer.textureScale,
+                                                valueRange = 0.5f..4f,
+                                                onValueChange = { newScale ->
+                                                    onUpdateImageLayer(
+                                                        selectedLayer.copy(
+                                                            textureScale = newScale
+                                                        ),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
+                                            EffectSliderRow(
+                                                label = stringResource(
+                                                    R.string.editor_effect_label_rotation
+                                                ),
+                                                valueText = stringResource(
+                                                    R.string.editor_effect_value_degree,
+                                                    selectedLayer.textureAngle.toInt()
+                                                ),
+                                                value = selectedLayer.textureAngle
+                                                    .coerceIn(-180f, 180f),
+                                                valueRange = -180f..180f,
+                                                onValueChange = { newAngle ->
+                                                    onUpdateImageLayer(
+                                                        selectedLayer.copy(
+                                                            textureAngle = newAngle
+                                                        ),
+                                                        false
+                                                    )
+                                                },
+                                                onDragStart = onSliderDragStart,
+                                                onDragEnd = onSliderDragEnd
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.editor_effect_texture_color
+                                                ),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            EffectColorRow(
+                                                selectedColor = selectedLayer.textureColor,
+                                                onColorSelected = { col ->
+                                                    onUpdateImageLayer(
+                                                        selectedLayer.copy(textureColor = col),
+                                                        false
+                                                    )
+                                                },
+                                                onCustomColorChange = { col ->
+                                                    onUpdateImageLayer(
+                                                        selectedLayer.copy(textureColor = col),
+                                                        false
+                                                    )
+                                                },
+                                                onPickStart = onSliderDragStart,
+                                                onPickEnd = onSliderDragEnd,
+                                                onEyedropperClick = {
+                                                    onStartEyedropper { sampledCol ->
+                                                        onUpdateImageLayer(
+                                                            selectedLayer.copy(
+                                                                textureColor = sampledCol
+                                                            ),
+                                                            false
+                                                        )
+                                                    }
+                                                }
+                                            )
+                                            SheetTextAction(
+                                                text = stringResource(
+                                                    if (
+                                                        selectedLayer.texturePreset ==
+                                                        TexturePreset.CUSTOM
+                                                    ) {
+                                                        R.string.editor_effect_texture_replace
+                                                    } else {
+                                                        R.string.editor_effect_texture_import
+                                                    }
+                                                ),
+                                                onClick = launchTextureImport,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.editor_effect_texture_preview_after_release
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                     }
                                 }
                             }
                             EffectType.PERSPECTIVE -> {
                                 if (selectedLayer is Layer.TextLayer) {
-                                    PerspectivePanel(
-                                        hasQuad = com.mochits.app.imaging.Perspective.isActive(selectedLayer.perspQuad),
+                                    EffectHeaderRow(
+                                        title = effectTitle(EffectType.PERSPECTIVE)
+                                    )
+                                    EffectPerspectiveControls(
+                                        hasQuad = Perspective.isActive(
+                                            selectedLayer.perspQuad
+                                        ),
                                         editing = perspEditId == selectedLayer.id,
-                                        onToggleEdit = { onTogglePerspEdit?.invoke(selectedLayer.id) },
-                                        onReset = { onResetPerspective?.invoke(selectedLayer.id) }
+                                        onToggleEdit = {
+                                            onTogglePerspEdit?.invoke(selectedLayer.id)
+                                        },
+                                        onReset = {
+                                            onResetPerspective?.invoke(selectedLayer.id)
+                                        }
                                     )
                                 }
                             }
                             EffectType.IMAGE_PERSPECTIVE -> {
                                 if (selectedLayer is Layer.ImageLayer) {
-                                    PerspectivePanel(
-                                        hasQuad = com.mochits.app.imaging.Perspective.isActive(selectedLayer.perspQuad),
+                                    EffectHeaderRow(
+                                        title = effectTitle(EffectType.IMAGE_PERSPECTIVE)
+                                    )
+                                    EffectPerspectiveControls(
+                                        hasQuad = Perspective.isActive(
+                                            selectedLayer.perspQuad
+                                        ),
                                         editing = perspEditId == selectedLayer.id,
-                                        onToggleEdit = { onTogglePerspEdit?.invoke(selectedLayer.id) },
-                                        onReset = { onResetPerspective?.invoke(selectedLayer.id) }
+                                        onToggleEdit = {
+                                            onTogglePerspEdit?.invoke(selectedLayer.id)
+                                        },
+                                        onReset = {
+                                            onResetPerspective?.invoke(selectedLayer.id)
+                                        }
                                     )
                                 }
                             }
                             EffectType.WARP -> {
                                 if (selectedLayer is Layer.TextLayer) {
-                                    PerspectivePanel(
-                                        hasQuad = com.mochits.app.imaging.Perspective.isMeshActive(selectedLayer.meshGrid),
+                                    EffectHeaderRow(title = effectTitle(EffectType.WARP))
+                                    EffectPerspectiveControls(
+                                        hasQuad = Perspective.isMeshActive(
+                                            selectedLayer.meshGrid
+                                        ),
                                         editing = meshEditId == selectedLayer.id,
-                                        onToggleEdit = { onToggleMeshEdit?.invoke(selectedLayer.id) },
-                                        onReset = { onResetMesh?.invoke(selectedLayer.id) }
+                                        onToggleEdit = {
+                                            onToggleMeshEdit?.invoke(selectedLayer.id)
+                                        },
+                                        onReset = {
+                                            onResetMesh?.invoke(selectedLayer.id)
+                                        }
                                     )
                                 }
                             }
                             EffectType.IMAGE_WARP -> {
                                 if (selectedLayer is Layer.ImageLayer) {
-                                    PerspectivePanel(
-                                        hasQuad = com.mochits.app.imaging.Perspective.isMeshActive(selectedLayer.meshGrid),
+                                    EffectHeaderRow(
+                                        title = effectTitle(EffectType.IMAGE_WARP)
+                                    )
+                                    EffectPerspectiveControls(
+                                        hasQuad = Perspective.isMeshActive(
+                                            selectedLayer.meshGrid
+                                        ),
                                         editing = meshEditId == selectedLayer.id,
-                                        onToggleEdit = { onToggleMeshEdit?.invoke(selectedLayer.id) },
-                                        onReset = { onResetMesh?.invoke(selectedLayer.id) }
+                                        onToggleEdit = {
+                                            onToggleMeshEdit?.invoke(selectedLayer.id)
+                                        },
+                                        onReset = {
+                                            onResetMesh?.invoke(selectedLayer.id)
+                                        }
                                     )
                                 }
                             }
                             EffectType.IMAGE_GLOW -> {
-                                if (selectedLayer is Layer.ImageLayer && onUpdateImageLayer != null) {
-                                    val glowActive = selectedLayer.glowColor != AndroidColor.TRANSPARENT &&
-                                        selectedLayer.glowRadius > 0f
-                                    EffectActiveRow(
+                                if (selectedLayer is Layer.ImageLayer &&
+                                    onUpdateImageLayer != null
+                                ) {
+                                    val glowActive =
+                                        selectedLayer.glowColor != AndroidColor.TRANSPARENT &&
+                                            selectedLayer.glowRadius > 0f
+                                    EffectHeaderRow(
+                                        title = effectTitle(EffectType.IMAGE_GLOW),
                                         active = glowActive,
-                                        onToggle = { on ->
+                                        onToggleActive = { on ->
                                             if (on) {
-                                                onUpdateImageLayer(selectedLayer.copy(glowColor = AndroidColor.WHITE, glowRadius = 12f), true)
+                                                onUpdateImageLayer(
+                                                    selectedLayer.copy(
+                                                        glowColor = AndroidColor.WHITE,
+                                                        glowRadius = 12f
+                                                    ),
+                                                    true
+                                                )
                                             } else {
-                                                onUpdateImageLayer(selectedLayer.copy(glowRadius = 0f), true)
+                                                onUpdateImageLayer(
+                                                    selectedLayer.copy(glowRadius = 0f),
+                                                    true
+                                                )
                                             }
                                             onSliderDragEnd()
                                         }
                                     )
-
                                     if (glowActive) {
-                                    Text("Warna Glow:", style = MaterialTheme.typography.bodySmall)
-                                    ColorPickerRow(
-                                        selectedColor = selectedLayer.glowColor,
-                                        onColorSelected = { col ->
-                                            onSliderDragStart()
-                                            onUpdateImageLayer(selectedLayer.copy(glowColor = col), false)
-                                            onSliderDragEnd()
-                                        },
-                                        onCustomColorChange = { col ->
-                                            onUpdateImageLayer(selectedLayer.copy(glowColor = col), false)
-                                        },
-                                        onPickStart = { onSliderDragStart() },
-                                        onPickEnd = { onSliderDragEnd() },
-                                        onEyedropperClick = {
-                                            onStartEyedropper { sampledCol ->
+                                        EffectColorRow(
+                                            selectedColor = selectedLayer.glowColor,
+                                            onColorSelected = { col ->
                                                 onSliderDragStart()
-                                                onUpdateImageLayer(selectedLayer.copy(glowColor = sampledCol), false)
+                                                onUpdateImageLayer(
+                                                    selectedLayer.copy(glowColor = col),
+                                                    false
+                                                )
                                                 onSliderDragEnd()
+                                            },
+                                            onCustomColorChange = { col ->
+                                                onUpdateImageLayer(
+                                                    selectedLayer.copy(glowColor = col),
+                                                    false
+                                                )
+                                            },
+                                            onPickStart = onSliderDragStart,
+                                            onPickEnd = onSliderDragEnd,
+                                            onEyedropperClick = {
+                                                onStartEyedropper { sampledCol ->
+                                                    onSliderDragStart()
+                                                    onUpdateImageLayer(
+                                                        selectedLayer.copy(
+                                                            glowColor = sampledCol
+                                                        ),
+                                                        false
+                                                    )
+                                                    onSliderDragEnd()
+                                                }
                                             }
-                                        }
-                                    )
-
-                                    Text("Radius: ${selectedLayer.glowRadius.toInt()} px", style = MaterialTheme.typography.bodySmall)
-                                    Slider(
-                                        value = selectedLayer.glowRadius,
-                                        onValueChange = {
-                                            onSliderDragStart()
-                                            val glowCol = if (it > 0f && selectedLayer.glowColor == AndroidColor.TRANSPARENT) AndroidColor.WHITE else selectedLayer.glowColor
-                                            onUpdateImageLayer(selectedLayer.copy(glowRadius = it, glowColor = glowCol), false)
-                                        },
-                                        onValueChangeFinished = {
-                                            onSliderDragEnd()
-                                        },
-                                        valueRange = 0f..30f
-                                    )
-                                    Text(
-                                        text = "Pratinjau muncul setelah slider dilepas.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                        )
+                                        EffectSliderRow(
+                                            label = stringResource(
+                                                R.string.editor_effect_label_radius
+                                            ),
+                                            valueText = stringResource(
+                                                R.string.editor_effect_value_px,
+                                                selectedLayer.glowRadius.toInt()
+                                            ),
+                                            value = selectedLayer.glowRadius,
+                                            valueRange = 0f..30f,
+                                            onValueChange = { newRadius ->
+                                                val glowCol = if (
+                                                    newRadius > 0f &&
+                                                    selectedLayer.glowColor ==
+                                                    AndroidColor.TRANSPARENT
+                                                ) {
+                                                    AndroidColor.WHITE
+                                                } else {
+                                                    selectedLayer.glowColor
+                                                }
+                                                onUpdateImageLayer(
+                                                    selectedLayer.copy(
+                                                        glowRadius = newRadius,
+                                                        glowColor = glowCol
+                                                    ),
+                                                    false
+                                                )
+                                            },
+                                            onDragStart = onSliderDragStart,
+                                            onDragEnd = onSliderDragEnd
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.editor_effect_preview_after_release
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
                             }
-                            null -> {}
                         }
                     }
                 }
@@ -7613,204 +8800,5 @@ fun StylePresetPanel(
                 }
             }
         }
-    }
-}
-
-/** Grid template texture: swatch pratinjau gambar per preset (gaya aplikasi
- * editor populer), 4 per baris. Klik = pilih preset. */
-@Composable
-private fun TexturePresetGrid(
-    selected: com.mochits.app.model.TexturePreset,
-    tint: Int,
-    onSelect: (com.mochits.app.model.TexturePreset) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        com.mochits.app.model.TexturePreset.values().toList().chunked(4).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                row.forEach { preset ->
-                    TexturePresetThumb(
-                        preset = preset,
-                        tint = tint,
-                        selected = preset == selected,
-                        onClick = { onSelect(preset) }
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Rotasi pola texture — panel texture teks maupun gambar.
- *  Blend mode sudah dihapus: tidak berpengaruh pada jalur berwarna. */
-@Composable
-private fun TextureAngleRow(
-    angleDeg: Float,
-    onAngleChange: (Float) -> Unit,
-    onSliderStart: () -> Unit,
-    onSliderEnd: () -> Unit
-) {
-    Text("Rotasi pola: ${angleDeg.toInt()}°", style = MaterialTheme.typography.bodySmall)
-    Slider(
-        value = angleDeg.coerceIn(-180f, 180f),
-        onValueChange = {
-            onSliderStart()
-            onAngleChange(it)
-        },
-        onValueChangeFinished = { onSliderEnd() },
-        valueRange = -180f..180f
-    )
-}
-
-@Composable
-private fun TexturePresetThumb(
-    preset: com.mochits.app.model.TexturePreset,
-    tint: Int,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    // Thumbnail DI-RENDER oleh engine yang sama dengan hasil akhir
-    // (ImageEffects.texturePreviewBitmap) — tidak digambar manual lagi.
-    val preview = remember(preset, tint) {
-        com.mochits.app.imaging.ImageEffects.texturePreviewBitmap(preset, tint)
-    }
-    // Nama preset ikut ditampilkan supaya mudah membedakan pola.
-    Column(
-        modifier = Modifier.width(62.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-    Box(
-        modifier = Modifier
-            .size(46.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFFAEB4BD))
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                shape = RoundedCornerShape(10.dp)
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        if (preset == com.mochits.app.model.TexturePreset.NONE) {
-            Text("Off", style = MaterialTheme.typography.labelSmall)
-        } else if (preset == com.mochits.app.model.TexturePreset.CUSTOM) {
-            Icon(
-                Icons.Default.Add,
-                contentDescription = "Impor texture",
-                modifier = Modifier.size(20.dp)
-            )
-        } else {
-            Canvas(modifier = Modifier.fillMaxSize().padding(5.dp)) {
-                drawContext.canvas.nativeCanvas.drawBitmap(
-                    preview,
-                    null,
-                    android.graphics.RectF(0f, 0f, size.width, size.height),
-                    null
-                )
-            }
-        }
-    }
-    Text(
-        preset.label,
-        style = MaterialTheme.typography.labelSmall,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-    )
-    }
-}
-
-/** Pratinjau pola mini untuk swatch template (menggambar langsung, murah). */
-private fun DrawScope.drawTextureThumb(
-    preset: com.mochits.app.model.TexturePreset,
-    ink: Color
-) {
-    val w = size.width
-    val h = size.height
-    when (preset) {
-        com.mochits.app.model.TexturePreset.GRAIN -> {
-            var seed = 7
-            for (i in 0 until 55) {
-                seed = seed * 1103515245 + 12345
-                val fx = ((seed shr 16) and 0x7FFF) / 32768f
-                seed = seed * 1103515245 + 12345
-                val fy = ((seed shr 16) and 0x7FFF) / 32768f
-                drawCircle(ink, radius = 0.9f, center = Offset(fx * w, fy * h))
-            }
-        }
-        com.mochits.app.model.TexturePreset.PAPER -> {
-            for (i in 0..4) {
-                val yy = h * i / 4f
-                drawLine(ink.copy(alpha = 0.55f), Offset(0f, yy), Offset(w, yy + w * 0.12f), 1f)
-            }
-        }
-        com.mochits.app.model.TexturePreset.CANVAS -> {
-            val step = w / 5f
-            var p = step / 2f
-            while (p < w) {
-                drawLine(ink, Offset(p, 0f), Offset(p, h), 1.1f)
-                drawLine(ink, Offset(0f, p), Offset(w, p), 1.1f)
-                p += step
-            }
-        }
-        com.mochits.app.model.TexturePreset.HALFTONE -> {
-            val rows = 3
-            val cols = 3
-            for (r in 0 until rows) {
-                for (c in 0 until cols) {
-                    val rad = (r + 1) / (rows + 1f) * w / (cols * 2.6f)
-                    drawCircle(
-                        ink, rad,
-                        Offset((c + 0.5f) * w / cols, (r + 0.5f) * h / rows)
-                    )
-                }
-            }
-        }
-        com.mochits.app.model.TexturePreset.STRIPES -> {
-            val step = w / 4f
-            for (i in -2..4) {
-                val x = i * step
-                drawLine(ink, Offset(x, h), Offset(x + h, 0f), 2.2f)
-            }
-        }
-        com.mochits.app.model.TexturePreset.DOTS -> {
-            for (r in 0..1) {
-                for (c in 0..1) {
-                    drawCircle(
-                        ink, w * 0.13f,
-                        Offset((c + 0.5f) * w / 2f, (r + 0.5f) * h / 2f)
-                    )
-                }
-            }
-        }
-        com.mochits.app.model.TexturePreset.CHEVRON -> {
-            // Zigzag: pola strip miring mengikuti segitiga berulang.
-            val rows = 2
-            val rowH = h / rows
-            for (r in 0 until rows + 1) {
-                val top = r * rowH - rowH * 0.0f
-                val mid = top + rowH * 0.5f
-                val bottom = top + rowH
-                drawLine(ink, Offset(0f, mid), Offset(w * 0.5f, top.coerceAtLeast(0f)), 2.0f)
-                drawLine(ink, Offset(w * 0.5f, top.coerceAtLeast(0f)), Offset(w, mid), 2.0f)
-                drawLine(ink, Offset(0f, mid), Offset(w * 0.5f, bottom), 2.0f)
-                drawLine(ink, Offset(w * 0.5f, bottom), Offset(w, mid), 2.0f)
-            }
-        }
-        com.mochits.app.model.TexturePreset.BRICKS -> {
-            // Bata offset: garis nat horizontal + vertikal berseling.
-            val rows = 3
-            val rowH = h / rows
-            for (r in 0 until rows) {
-                val y = r * rowH
-                drawLine(ink, Offset(0f, y), Offset(w, y), 1.6f)
-                if (r % 2 == 0) {
-                    drawLine(ink, Offset(w * 0.5f, y), Offset(w * 0.5f, y + rowH), 1.6f)
-                } else {
-                    drawLine(ink, Offset(0f, y), Offset(0f, y + rowH), 1.6f)
-                    drawLine(ink, Offset(w, y), Offset(w, y + rowH), 1.6f)
-                }
-            }
-        }
-        else -> {}
     }
 }
