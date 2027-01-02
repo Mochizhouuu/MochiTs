@@ -93,6 +93,7 @@ import com.mochits.app.model.TextStyleConfig
 import androidx.documentfile.provider.DocumentFile
 import com.mochits.app.text.TextRenderer
 import com.mochits.app.ui.color.ColorPickerRow
+import com.mochits.app.ui.color.CustomColorPanel
 import com.mochits.app.ui.color.ColorUtils
 import com.mochits.app.settings.DownloadErrorDialog
 import com.mochits.app.ui.theme.Dimens
@@ -903,27 +904,34 @@ val imageEffectRevision by viewModel.imageEffectRevision.collectAsState()
                         isCollapsed = EditorPanel.ERASE in collapsedPanels,
                         onToggleCollapse = { togglePanelCollapse(EditorPanel.ERASE) }
                     )
-                    EditorPanel.TEXT -> TextToolPanel(
-                        selectedLayer = layers.find { it.id == selectedLayerId } as? Layer.TextLayer,
-                        defaultStyle = defaultTextStyle,
-                        defaultShape = defaultTextShape,
-                        onAddText = { text, shape -> viewModel.addTextLayer(text, shape = shape, viewportWidth = currentViewportW, viewportHeight = currentViewportH) },
-                        onUpdateTextContent = { text -> viewModel.updateSelectedTextContent(text, saveUndo = false) },
-                        onEditStart = { viewModel.saveUndoSnapshot() },
-                        onRequestAutosave = { viewModel.autoSave() },
-                        historyRevision = historyRevision,
-                        onUpdateStyle = { style, saveUndo -> viewModel.updateSelectedTextLayerStyle(style, saveUndo = saveUndo) },
-                        onUpdateContainerShape = { shape -> viewModel.updateSelectedTextLayerContainerShape(shape) },
-                        onCapitalizationTransform = { transformType -> viewModel.applyCapitalizationTransform(transformType) },
-                        autoFocus = shouldFocusTextField,
-                        onFocused = { shouldFocusTextField = false },
-                        allFonts = allFonts,
-                        onApplySpan = { s, e, fn, fst, fs, tc, saveUndo -> viewModel.applySpanStyle(s, e, fn, fst, fs, tc, saveUndo) },
-                        onClearSpan = { s, e -> viewModel.clearSpanStyle(s, e) },
-                        onStartEyedropper = { cb -> viewModel.startEyedropper(cb) },
-                        isCollapsed = EditorPanel.TEXT in collapsedPanels,
-                        onToggleCollapse = { togglePanelCollapse(EditorPanel.TEXT) }
-                    )
+                    EditorPanel.TEXT -> Box(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        TextToolPanel(
+                            selectedLayer = layers.find { it.id == selectedLayerId } as? Layer.TextLayer,
+                            defaultStyle = defaultTextStyle,
+                            defaultShape = defaultTextShape,
+                            onAddText = { text, shape -> viewModel.addTextLayer(text, shape = shape, viewportWidth = currentViewportW, viewportHeight = currentViewportH) },
+                            onUpdateTextContent = { text -> viewModel.updateSelectedTextContent(text, saveUndo = false) },
+                            onEditStart = { viewModel.saveUndoSnapshot() },
+                            onRequestAutosave = { viewModel.autoSave() },
+                            historyRevision = historyRevision,
+                            onUpdateStyle = { style, saveUndo -> viewModel.updateSelectedTextLayerStyle(style, saveUndo = saveUndo) },
+                            onUpdateContainerShape = { shape -> viewModel.updateSelectedTextLayerContainerShape(shape) },
+                            onCapitalizationTransform = { transformType -> viewModel.applyCapitalizationTransform(transformType) },
+                            autoFocus = shouldFocusTextField,
+                            onFocused = { shouldFocusTextField = false },
+                            allFonts = allFonts,
+                            onApplySpan = { s, e, fn, fst, fs, tc, saveUndo -> viewModel.applySpanStyle(s, e, fn, fst, fs, tc, saveUndo) },
+                            onClearSpan = { s, e -> viewModel.clearSpanStyle(s, e) },
+                            onStartEyedropper = { cb -> viewModel.startEyedropper(cb) },
+                            isCollapsed = EditorPanel.TEXT in collapsedPanels,
+                            onToggleCollapse = { togglePanelCollapse(EditorPanel.TEXT) }
+                        )
+                    }
                     EditorPanel.FONT -> FontToolPanel(
                         allFonts = allFonts,
                         selectedLayer = layers.find { it.id == selectedLayerId } as? Layer.TextLayer,
@@ -3406,11 +3414,11 @@ private fun SectionCard(
 }
 
 /**
- * Bingkai bersama untuk panel bawah Editor ber-height fraksi layar (Text,
- * Effect, Font, Style, Layers, Script): gagang tarik, kepala satu baris
- * ringkas, isi yang bisa digulir, dan (opsional) aksi utama yang menempel di
- * dasar panel sehingga selalu terlihat tanpa scroll. Panel Erase memakai
- * sheet wrap-content sendiri di [EraseToolPanel].
+ * Bingkai bersama untuk panel bawah Editor ber-height fraksi layar (Effect,
+ * Font, Style, Layers, Script): gagang tarik, kepala satu baris ringkas, isi
+ * yang bisa digulir, dan (opsional) aksi utama yang menempel di dasar panel
+ * sehingga selalu terlihat tanpa scroll. Panel Erase dan Text memakai sheet
+ * wrap-content [EditorSheetPanel].
  *
  * Tinggi default dibatasi 35% tinggi layar; pengguna dapat menarik gagang ke
  * atas untuk memperbesar hingga batas aman tanpa menutup seluruh kanvas.
@@ -3535,72 +3543,6 @@ private fun EditorBottomPanelFrame(
     }
 }
 
-/**
- * Tombol aksi utama gaya Settings (bukan M3 Button pil): `Surface` + sudut
- * `MaterialTheme.shapes.small` (8dp), tinggi visual 40dp, isi ikon + label
- * `labelLarge`. Dipakai aksi utama panel Text (Tambah/Simpan Teks).
- */
-@Composable
-private fun PanelPrimaryActionButton(
-    text: String,
-    onClick: () -> Unit,
-    enabled: Boolean,
-    icon: ImageVector,
-    modifier: Modifier = Modifier,
-    loading: Boolean = false
-) {
-    val active = enabled || loading
-    val containerColor = if (active) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-    }
-    val contentColor = if (active) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    }
-    Surface(
-        onClick = onClick,
-        enabled = enabled && !loading,
-        modifier = modifier.semantics { role = Role.Button },
-        shape = MaterialTheme.shapes.small,
-        color = containerColor,
-        contentColor = contentColor
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = Dimens.buttonCompact40)
-                .padding(horizontal = Spacing.md, vertical = Spacing.xxs),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(Dimens.iconSmall),
-                    strokeWidth = Dimens.progressStroke,
-                    color = contentColor
-                )
-                Spacer(modifier = Modifier.width(Spacing.xs))
-            } else {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(Dimens.iconSmall)
-                )
-                Spacer(modifier = Modifier.width(Spacing.xs))
-            }
-            Text(
-                text = text,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
-}
-
 @Composable
 fun EditorBottomBar(
     activePanel: EditorPanel,
@@ -3659,37 +3601,22 @@ fun EditorBottomBar(
     }
 }
 
+/**
+ * Bingkai bersama sheet bawah Editor yang mengikuti tinggi isinya: permukaan
+ * membulat di sudut atas, gagang yang selalu terlihat untuk membentangkan /
+ * menciutkan panel, dan kolom isi berpadding 16dp dengan jarak antarbaris 12dp
+ * serta ruang bawah 32dp. Dipakai panel Erase dan Text.
+ */
 @Composable
-fun EraseToolPanel(
-    mode: MaskToolMode,
-    brushSize: Float,
-    magicWandTolerance: Float,
-    magicWandExpand: Float = 0f,
-    seedColor: Int? = null,
-    selectedModel: EditorViewModel.InpaintModel,
-    isProcessing: Boolean,
-    isDownloading: Boolean,
-    downloadProgress: Float,
-    hasMask: Boolean = false,
-    onModeSelected: (MaskToolMode) -> Unit,
-    onModelSelected: (EditorViewModel.InpaintModel) -> Unit,
-    onSizeChange: (Float) -> Unit,
-    onToleranceChange: (Float) -> Unit,
-    onExpandChange: ((Float) -> Unit)? = null,
-    onClear: () -> Unit,
-    onInvert: () -> Unit,
-    onRunErase: () -> Unit,
-    isCollapsed: Boolean = false,
-    onToggleCollapse: () -> Unit = {}
+private fun EditorSheetPanel(
+    isCollapsed: Boolean,
+    onToggleCollapse: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
 ) {
     val toggleDescription = stringResource(
         if (isCollapsed) R.string.editor_panel_expand else R.string.editor_panel_collapse
     )
-    val canRun = !isProcessing && !isDownloading && hasMask
-    // Local drag state: the expensive re-dilate runs only on release,
-    // keeping the slider smooth on big masks.
-    var localExpand by remember(magicWandExpand) { mutableFloatStateOf(magicWandExpand) }
-
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(
@@ -3697,7 +3624,7 @@ fun EraseToolPanel(
             topEnd = Dimens.editorSheetCorner
         ),
         shadowElevation = Dimens.editorPanelElevation,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Drag handle stays visible when collapsed; tap toggles the panel.
@@ -3728,227 +3655,267 @@ fun EraseToolPanel(
                         .fillMaxWidth()
                         .padding(horizontal = Spacing.lg)
                         .padding(bottom = Spacing.xxl),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.md)
-                ) {
-                    // Four equal-width selection tools.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.xxs)
-                    ) {
-                        EraseToolButton(
-                            label = stringResource(R.string.editor_erase_tool_brush),
-                            icon = Icons.Default.Brush,
-                            isSelected = mode == MaskToolMode.BRUSH,
-                            onClick = { onModeSelected(MaskToolMode.BRUSH) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        EraseToolButton(
-                            label = stringResource(R.string.editor_erase_tool_eraser),
-                            icon = Icons.Default.AutoFixNormal,
-                            isSelected = mode == MaskToolMode.ERASER,
-                            onClick = { onModeSelected(MaskToolMode.ERASER) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        EraseToolButton(
-                            label = stringResource(R.string.editor_erase_tool_lasso),
-                            icon = Icons.Default.Gesture,
-                            isSelected = mode == MaskToolMode.LASSO,
-                            onClick = { onModeSelected(MaskToolMode.LASSO) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        EraseToolButton(
-                            label = stringResource(R.string.editor_erase_tool_wand),
-                            icon = Icons.Default.AutoFixHigh,
-                            isSelected = mode == MaskToolMode.MAGIC_WAND,
-                            onClick = { onModeSelected(MaskToolMode.MAGIC_WAND) },
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    // Size (brush tools) or tolerance (magic wand) row.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (mode == MaskToolMode.MAGIC_WAND) {
-                                stringResource(R.string.editor_erase_tolerance)
-                            } else {
-                                stringResource(R.string.editor_erase_size)
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                        if (mode == MaskToolMode.MAGIC_WAND) {
-                            Slider(
-                                value = magicWandTolerance,
-                                onValueChange = onToleranceChange,
-                                valueRange = 0f..100f,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.editor_erase_value_percent,
-                                    magicWandTolerance.toInt()
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        } else {
-                            Slider(
-                                value = brushSize.coerceIn(5f, 200f),
-                                onValueChange = onSizeChange,
-                                valueRange = 5f..200f,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.editor_erase_value_px,
-                                    brushSize.toInt()
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        EraseIconAction(
-                            icon = Icons.Default.Flip,
-                            contentDescription = stringResource(R.string.editor_erase_invert),
-                            onClick = onInvert
-                        )
-                        EraseIconAction(
-                            icon = Icons.Default.DeleteSweep,
-                            contentDescription = stringResource(R.string.editor_erase_clear),
-                            onClick = onClear
-                        )
-                    }
-
-                    if (mode == MaskToolMode.MAGIC_WAND) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = stringResource(R.string.editor_erase_expand),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            Slider(
-                                value = localExpand,
-                                onValueChange = { localExpand = it },
-                                onValueChangeFinished = {
-                                    if (localExpand != magicWandExpand) {
-                                        onExpandChange?.invoke(localExpand)
-                                    }
-                                },
-                                valueRange = 0f..30f,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.editor_erase_value_px,
-                                    localExpand.toInt()
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                            if (seedColor != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(Dimens.editorSheetColorSwatch)
-                                        .background(
-                                            color = Color(seedColor),
-                                            shape = MaterialTheme.shapes.extraSmall
-                                        )
-                                )
-                                Text(
-                                    text = String.format(
-                                        java.util.Locale.US,
-                                        "#%06X",
-                                        seedColor and 0xFFFFFF
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-                    }
-
-                    if (isDownloading) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.editor_erase_lama_downloading,
-                                    (downloadProgress.coerceIn(0f, 1f) * 100).toInt()
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            LinearProgressIndicator(
-                                progress = { downloadProgress.coerceIn(0f, 1f) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(Dimens.editorSheetProgressHeight)
-                            )
-                        }
-                    }
-
-                    // Bottom row: model segmented control + primary action.
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.background,
-                            shape = RoundedCornerShape(Dimens.editorSheetControlCorner)
-                        ) {
-                            Row {
-                                EraseModelSegment(
-                                    text = stringResource(R.string.editor_erase_model_telea),
-                                    isSelected = selectedModel == EditorViewModel.InpaintModel.TELEA,
-                                    onClick = {
-                                        onModelSelected(EditorViewModel.InpaintModel.TELEA)
-                                    }
-                                )
-                                EraseModelSegment(
-                                    text = stringResource(R.string.editor_erase_model_lama),
-                                    isSelected = selectedModel == EditorViewModel.InpaintModel.LAMA,
-                                    onClick = {
-                                        onModelSelected(EditorViewModel.InpaintModel.LAMA)
-                                    }
-                                )
-                            }
-                        }
-                        EraseRunButton(
-                            isProcessing = isProcessing,
-                            enabled = canRun,
-                            onClick = onRunErase
-                        )
-                    }
-                }
+                    verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                    content = content
+                )
             }
         }
     }
 }
 
 @Composable
+fun EraseToolPanel(
+    mode: MaskToolMode,
+    brushSize: Float,
+    magicWandTolerance: Float,
+    magicWandExpand: Float = 0f,
+    seedColor: Int? = null,
+    selectedModel: EditorViewModel.InpaintModel,
+    isProcessing: Boolean,
+    isDownloading: Boolean,
+    downloadProgress: Float,
+    hasMask: Boolean = false,
+    onModeSelected: (MaskToolMode) -> Unit,
+    onModelSelected: (EditorViewModel.InpaintModel) -> Unit,
+    onSizeChange: (Float) -> Unit,
+    onToleranceChange: (Float) -> Unit,
+    onExpandChange: ((Float) -> Unit)? = null,
+    onClear: () -> Unit,
+    onInvert: () -> Unit,
+    onRunErase: () -> Unit,
+    isCollapsed: Boolean = false,
+    onToggleCollapse: () -> Unit = {}
+) {
+    val canRun = !isProcessing && !isDownloading && hasMask
+    // Local drag state: the expensive re-dilate runs only on release,
+    // keeping the slider smooth on big masks.
+    var localExpand by remember(magicWandExpand) { mutableFloatStateOf(magicWandExpand) }
+
+    EditorSheetPanel(
+        isCollapsed = isCollapsed,
+        onToggleCollapse = onToggleCollapse
+    ) {
+        // Four equal-width selection tools.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Spacing.xxs)
+        ) {
+            EraseToolButton(
+                label = stringResource(R.string.editor_erase_tool_brush),
+                icon = Icons.Default.Brush,
+                isSelected = mode == MaskToolMode.BRUSH,
+                onClick = { onModeSelected(MaskToolMode.BRUSH) },
+                modifier = Modifier.weight(1f)
+            )
+            EraseToolButton(
+                label = stringResource(R.string.editor_erase_tool_eraser),
+                icon = Icons.Default.AutoFixNormal,
+                isSelected = mode == MaskToolMode.ERASER,
+                onClick = { onModeSelected(MaskToolMode.ERASER) },
+                modifier = Modifier.weight(1f)
+            )
+            EraseToolButton(
+                label = stringResource(R.string.editor_erase_tool_lasso),
+                icon = Icons.Default.Gesture,
+                isSelected = mode == MaskToolMode.LASSO,
+                onClick = { onModeSelected(MaskToolMode.LASSO) },
+                modifier = Modifier.weight(1f)
+            )
+            EraseToolButton(
+                label = stringResource(R.string.editor_erase_tool_wand),
+                icon = Icons.Default.AutoFixHigh,
+                isSelected = mode == MaskToolMode.MAGIC_WAND,
+                onClick = { onModeSelected(MaskToolMode.MAGIC_WAND) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Size (brush/eraser) or tolerance (magic wand) row. Lasso does not
+        // consume brushSize, so it only shows the selection actions.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (mode == MaskToolMode.LASSO) {
+                Arrangement.spacedBy(Spacing.sm, Alignment.End)
+            } else {
+                Arrangement.spacedBy(Spacing.sm)
+            },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (mode != MaskToolMode.LASSO) {
+                Text(
+                    text = if (mode == MaskToolMode.MAGIC_WAND) {
+                        stringResource(R.string.editor_erase_tolerance)
+                    } else {
+                        stringResource(R.string.editor_erase_size)
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (mode == MaskToolMode.MAGIC_WAND) {
+                    Slider(
+                        value = magicWandTolerance,
+                        onValueChange = onToleranceChange,
+                        valueRange = 0f..100f,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.editor_erase_value_percent,
+                            magicWandTolerance.toInt()
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else {
+                    Slider(
+                        value = brushSize.coerceIn(5f, 200f),
+                        onValueChange = onSizeChange,
+                        valueRange = 5f..200f,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.editor_erase_value_px,
+                            brushSize.toInt()
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+            EraseIconAction(
+                icon = Icons.Default.Flip,
+                contentDescription = stringResource(R.string.editor_erase_invert),
+                onClick = onInvert
+            )
+            EraseIconAction(
+                icon = Icons.Default.DeleteSweep,
+                contentDescription = stringResource(R.string.editor_erase_clear),
+                onClick = onClear
+            )
+        }
+
+        if (mode == MaskToolMode.MAGIC_WAND) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.editor_erase_expand),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                Slider(
+                    value = localExpand,
+                    onValueChange = { localExpand = it },
+                    onValueChangeFinished = {
+                        if (localExpand != magicWandExpand) {
+                            onExpandChange?.invoke(localExpand)
+                        }
+                    },
+                    valueRange = 0f..30f,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = stringResource(
+                        R.string.editor_erase_value_px,
+                        localExpand.toInt()
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    softWrap = false
+                )
+                if (seedColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(Dimens.editorSheetColorSwatch)
+                            .background(
+                                color = Color(seedColor),
+                                shape = MaterialTheme.shapes.extraSmall
+                            )
+                    )
+                    Text(
+                        text = String.format(
+                            java.util.Locale.US,
+                            "#%06X",
+                            seedColor and 0xFFFFFF
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+
+        if (isDownloading) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.editor_erase_lama_downloading,
+                        (downloadProgress.coerceIn(0f, 1f) * 100).toInt()
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LinearProgressIndicator(
+                    progress = { downloadProgress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(Dimens.editorSheetProgressHeight)
+                )
+            }
+        }
+
+        // Bottom row: model segmented control + primary action.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                shape = RoundedCornerShape(Dimens.editorSheetControlCorner)
+            ) {
+                Row {
+                    EraseModelSegment(
+                        text = stringResource(R.string.editor_erase_model_telea),
+                        isSelected = selectedModel == EditorViewModel.InpaintModel.TELEA,
+                        onClick = {
+                            onModelSelected(EditorViewModel.InpaintModel.TELEA)
+                        }
+                    )
+                    EraseModelSegment(
+                        text = stringResource(R.string.editor_erase_model_lama),
+                        isSelected = selectedModel == EditorViewModel.InpaintModel.LAMA,
+                        onClick = {
+                            onModelSelected(EditorViewModel.InpaintModel.LAMA)
+                        }
+                    )
+                }
+            }
+            EraseRunButton(
+                isProcessing = isProcessing,
+                enabled = canRun,
+                onClick = onRunErase
+            )
+        }
+    }
+}
 private fun EraseToolButton(
     label: String,
     icon: ImageVector,
@@ -4209,72 +4176,87 @@ fun TextToolPanel(
         mutableStateOf(defaultShape)
     }
 
-    EditorBottomPanelFrame(
-        title = stringResource(R.string.editor_panel_text),
+    val snappedRange = remember(fieldValue, selectedLayer?.id, selectedLayer?.text) {
+        if (selectedLayer == null || fieldValue.selection.collapsed) {
+            null
+        } else {
+            snapToWords(fieldValue.text, fieldValue.selection.start, fieldValue.selection.end)
+        }
+    }
+    LaunchedEffect(snappedRange, selectedLayer?.id) {
+        spanSnapshotKey = null
+    }
+    val editingWord = snappedRange != null && selectedLayer != null
+
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val sheetMaxHeight = screenHeight * Dimens.editorPanelMaxHeightFraction
+    val primaryEnabled = fieldValue.text.isNotBlank()
+    val primaryText = stringResource(
+        if (selectedLayer != null) {
+            R.string.editor_panel_text_save
+        } else {
+            R.string.editor_panel_text_add
+        }
+    )
+    val onPrimaryAction = {
+        if (fieldValue.text.isNotBlank()) {
+            if (selectedLayer != null) {
+                onUpdateTextContent?.invoke(fieldValue.text)
+            } else {
+                onAddText(fieldValue.text, pendingShape)
+                fieldValue = TextFieldValue("")
+            }
+        }
+    }
+
+    EditorSheetPanel(
         isCollapsed = isCollapsed,
         onToggleCollapse = onToggleCollapse,
-        mainAction = {
-            PanelPrimaryActionButton(
-                text = if (selectedLayer != null) {
-                    stringResource(R.string.editor_panel_text_save)
-                } else {
-                    stringResource(R.string.editor_panel_text_add)
-                },
-                onClick = {
-                    if (fieldValue.text.isNotBlank()) {
-                        if (selectedLayer != null) {
-                            onUpdateTextContent?.invoke(fieldValue.text)
-                        } else {
-                            onAddText(fieldValue.text, pendingShape)
-                            fieldValue = TextFieldValue("")
-                        }
-                    }
-                },
-                enabled = fieldValue.text.isNotBlank(),
-                icon = if (selectedLayer != null) Icons.Default.Check else Icons.Default.Add
-            )
-        }
+        modifier = Modifier.heightIn(max = sheetMaxHeight)
     ) {
+        // 1. Kolom teks tanpa garis tepi, maksimal 3 baris.
+        TextField(
+            value = fieldValue,
+            onValueChange = { fv ->
+                fieldValue = fv
+                val newText = fv.text
+                if (selectedLayer != null) {
+                    if (editSnapshotLayerId != selectedLayer.id) {
+                        editSnapshotLayerId = selectedLayer.id
+                        onEditStart?.invoke()
+                    }
+                    onUpdateTextContent?.invoke(newText)
+                    onRequestAutosave?.invoke()
+                }
+            },
+            placeholder = {
+                Text(text = stringResource(R.string.editor_text_placeholder))
+            },
+            maxLines = 3,
+            shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.background,
+                unfocusedContainerColor = MaterialTheme.colorScheme.background,
+                disabledContainerColor = MaterialTheme.colorScheme.background,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusRequester(focusRequester)
+        )
+
+        // Middle section wraps its content and only scrolls when height is
+        // tight (mis. keyboard terbuka), sehingga kolom teks & tombol utama
+        // selalu terlihat.
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = Spacing.md, vertical = Spacing.sm)
+                .fillMaxWidth()
+                .weight(1f, fill = false)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(Spacing.xs)
+            verticalArrangement = Arrangement.spacedBy(Spacing.md)
         ) {
-            SectionCard(title = "Content") {
-            OutlinedTextField(
-                value = fieldValue,
-                onValueChange = { fv ->
-                    fieldValue = fv
-                    val newText = fv.text
-                    if (selectedLayer != null) {
-                        if (editSnapshotLayerId != selectedLayer.id) {
-                            editSnapshotLayerId = selectedLayer.id
-                            onEditStart?.invoke()
-                        }
-                        onUpdateTextContent?.invoke(newText)
-                        onRequestAutosave?.invoke()
-                    }
-                },
-                label = { Text(if (selectedLayer != null) "Edit Teks" else "Teks Baru") },
-                placeholder = { Text("Ketik dialog di sini...") },
-                maxLines = 3,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focusRequester)
-            )
-            // Toolbar gaya kata (fase 1 rich text): muncul saat ada blok seleksi.
-            val snappedRange = remember(fieldValue, selectedLayer?.id, selectedLayer?.text) {
-                if (selectedLayer == null || fieldValue.selection.collapsed) {
-                    null
-                } else {
-                    snapToWords(fieldValue.text, fieldValue.selection.start, fieldValue.selection.end)
-                }
-            }
-            LaunchedEffect(snappedRange, selectedLayer?.id) {
-                spanSnapshotKey = null
-            }
             if (snappedRange != null && selectedLayer != null) {
                 val s = snappedRange.first
                 val e = snappedRange.last + 1
@@ -4285,6 +4267,8 @@ fun TextToolPanel(
                 val effFontSize = spanHere?.fontSize ?: layerNow.style.fontSize
                 val effColor = spanHere?.textColor ?: layerNow.style.textColor
                 val sessionKey = "${layerNow.id}:$s-$e"
+                var colorPanelOpen by remember(snappedRange) { mutableStateOf(false) }
+                var fontPickerOpen by remember(snappedRange) { mutableStateOf(false) }
                 fun bankSpanSnapshot() {
                     if (spanSnapshotKey != sessionKey) {
                         spanSnapshotKey = sessionKey
@@ -4296,322 +4280,700 @@ fun TextToolPanel(
                 } catch (_: Exception) {
                     ""
                 }
-                Surface(
-                    tonalElevation = 2.dp,
-                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                val effHex = String.format(java.util.Locale.US, "#%06X", effColor and 0xFFFFFF)
+
+                // Gaya kata “…” + Reset.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Kata: $kataLabel",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(
-                                onClick = {
-                                    bankSpanSnapshot()
-                                    onClearSpan?.invoke(s, e)
-                                },
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                            ) {
-                                Text("Reset", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        text = stringResource(R.string.editor_text_word_style, kataLabel),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    SheetTextAction(
+                        text = stringResource(R.string.editor_text_reset),
+                        onClick = {
+                            bankSpanSnapshot()
+                            onClearSpan?.invoke(s, e)
+                        }
+                    )
+                }
+
+                // Warna kata: pipet, titik preset 28dp (sentuh 44dp), tombol
+                // "+" warna kustom, dan kode hex.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SheetCircleIconButton(
+                        icon = Icons.Default.Colorize,
+                        description = stringResource(R.string.editor_text_eyedropper),
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        onClick = {
+                            onStartEyedropper?.invoke { sampledCol ->
+                                bankSpanSnapshot()
+                                onApplySpan?.invoke(s, e, null, null, null, sampledCol, false)
                             }
                         }
-                        Text(
-                            text = remember(layerNow.text, layerNow.richSpans, layerNow.style, s, e) {
-                                val full = layerNow.text
-                                val to = e.coerceAtMost(full.length)
-                                val sub = if (to > s) full.substring(s, to) else ""
-                                val clipped = layerNow.richSpans.mapNotNull { sp ->
-                                    val a = maxOf(sp.start, s) - s
-                                    val b = minOf(sp.end, to) - s
-                                    if (b <= a) null else sp.copy(start = a, end = b)
-                                }
-                                buildAnnotatedString {
-                                    for (run in splitToRuns(sub, clipped)) {
-                                        val rStyle = layerNow.style
-                                        withStyle(
-                                            SpanStyle(
-                                                color = Color(run.textColor ?: rStyle.textColor),
-                                                fontSize = (run.fontSize ?: rStyle.fontSize).sp,
-                                                fontWeight = when (run.fontStyle ?: rStyle.fontStyle) {
-                                                    "Bold", "BoldItalic" -> FontWeight.Bold
-                                                    else -> FontWeight.Normal
-                                                },
-                                                fontStyle = when (run.fontStyle ?: rStyle.fontStyle) {
-                                                    "Italic", "BoldItalic" -> FontStyle.Italic
-                                                    else -> FontStyle.Normal
-                                                }
-                                            )
-                                        ) {
-                                            append(run.text)
-                                        }
-                                    }
-                                }
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2
-                        )
-                        // Palet warna kata = ColorPickerRow penuh (dot + picker
-                        // kustom + kode hex + eyedropper), sama seperti menu lain.
-                        ColorPickerRow(
-                            selectedColor = effColor,
-                            onColorSelected = { c ->
-                                bankSpanSnapshot()
-                                onApplySpan?.invoke(s, e, null, null, null, c, false)
-                            },
-                            onCustomColorChange = { c ->
-                                bankSpanSnapshot()
-                                onApplySpan?.invoke(s, e, null, null, null, c, false)
-                            },
-                            onPickStart = { bankSpanSnapshot() },
-                            onPickEnd = {},
-                            onEyedropperClick = {
-                                onStartEyedropper?.invoke { sampledCol ->
+                    )
+                    LazyRow(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(ColorUtils.defaultPresetColors, key = { it }) { c ->
+                            val isSelected = !colorPanelOpen &&
+                                (effColor and 0x00FFFFFF) == (c and 0x00FFFFFF)
+                            SheetColorDot(
+                                color = c,
+                                isSelected = isSelected,
+                                description = stringResource(
+                                    R.string.editor_text_color_preset,
+                                    String.format(java.util.Locale.US, "#%06X", c and 0xFFFFFF)
+                                ),
+                                onClick = {
                                     bankSpanSnapshot()
-                                    onApplySpan?.invoke(s, e, null, null, null, sampledCol, false)
+                                    onApplySpan?.invoke(s, e, null, null, null, c, false)
                                 }
+                            )
+                        }
+                    }
+                    Surface(
+                        onClick = { colorPanelOpen = !colorPanelOpen },
+                        modifier = Modifier
+                            .size(Dimens.editorSheetActionSize)
+                            .semantics {
+                                role = Role.Button
+                                selected = colorPanelOpen
+                            },
+                        shape = CircleShape,
+                        color = Color.Transparent
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(Dimens.editorSheetColorDot)
+                                    .background(
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        shape = CircleShape
+                                    )
+                                    .border(
+                                        width = if (colorPanelOpen) {
+                                            Dimens.swatchSelectedBorder
+                                        } else {
+                                            Dimens.swatchBorder
+                                        },
+                                        color = if (colorPanelOpen) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outline
+                                        },
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = stringResource(R.string.editor_text_custom_color),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(Dimens.iconSmall)
+                                )
                             }
-                        )
-                        if (allFonts.isNotEmpty()) {
-                            var fontPickerOpen by remember(snappedRange) { mutableStateOf(false) }
-                            val fontNames = allFonts.map { it.name }.distinct()
-                            val fontShown = if (fontNames.contains(effFontName)) effFontName else fontNames.firstOrNull().orEmpty()
+                        }
+                    }
+                    Text(
+                        text = effHex,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                if (colorPanelOpen) {
+                    CustomColorPanel(
+                        initialColor = effColor,
+                        onColorChange = { c ->
+                            bankSpanSnapshot()
+                            onApplySpan?.invoke(s, e, null, null, null, c, false)
+                        },
+                        onClose = { colorPanelOpen = false }
+                    )
+                }
+
+                // Satu baris: font dropdown + ukuran − 28 + + tebal/miring.
+                val fontNames = allFonts.map { it.name }.distinct()
+                val fontShown = if (fontNames.contains(effFontName)) {
+                    effFontName
+                } else {
+                    fontNames.firstOrNull().orEmpty()
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (allFonts.isNotEmpty()) {
+                        Box(modifier = Modifier.weight(1f)) {
                             Surface(
-                                onClick = { fontPickerOpen = !fontPickerOpen },
-                                shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                color = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier.fillMaxWidth()
+                                onClick = { fontPickerOpen = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics { role = Role.Button },
+                                shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
+                                color = MaterialTheme.colorScheme.background,
+                                contentColor = MaterialTheme.colorScheme.onSurface
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
+                                        .padding(horizontal = Spacing.sm),
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Font kata: $fontShown",
+                                        text = fontShown,
                                         style = MaterialTheme.typography.labelLarge,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
                                     Icon(
-                                        if (fontPickerOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
+                                        imageVector = if (fontPickerOpen) {
+                                            Icons.Default.KeyboardArrowUp
+                                        } else {
+                                            Icons.Default.KeyboardArrowDown
+                                        },
+                                        contentDescription = stringResource(R.string.editor_text_font_picker),
+                                        modifier = Modifier.size(Dimens.iconSmall)
                                     )
                                 }
                             }
-                            if (fontPickerOpen) {
-                                // Daftar langsung, ramping, bisa di-scroll —
-                                // tanpa kolom cari (tidak perlu satu layar).
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 168.dp)
-                                        .verticalScroll(rememberScrollState())
-                                ) {
-                                    for (f in allFonts) {
-                                        val isSel = f.name == fontShown
-                                        Surface(
-                                            onClick = {
-                                                bankSpanSnapshot()
-                                                onApplySpan?.invoke(s, e, f.name, null, null, null, false)
-                                                fontPickerOpen = false
-                                            },
-                                            shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                                            color = if (isSel) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.surface
-                                            },
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                if (isSel) {
-                                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                }
-                                                Text(
-                                                    text = f.name,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    maxLines = 1,
-                                                    modifier = Modifier.weight(1f)
+                            DropdownMenu(
+                                expanded = fontPickerOpen,
+                                onDismissRequest = { fontPickerOpen = false }
+                            ) {
+                                for (f in allFonts) {
+                                    val isSel = f.name == fontShown
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = f.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        leadingIcon = if (isSel) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Default.Check,
+                                                    contentDescription = stringResource(
+                                                        R.string.editor_text_font_selected
+                                                    ),
+                                                    modifier = Modifier.size(Dimens.iconSmall)
                                                 )
                                             }
+                                        } else {
+                                            null
+                                        },
+                                        onClick = {
+                                            bankSpanSnapshot()
+                                            onApplySpan?.invoke(s, e, f.name, null, null, null, false)
+                                            fontPickerOpen = false
                                         }
-                                    }
+                                    )
                                 }
                             }
                         }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                    SheetSegmentedGroup {
+                        SheetSegment(
+                            onClick = {
+                                bankSpanSnapshot()
+                                onApplySpan?.invoke(
+                                    s, e, null, null,
+                                    (effFontSize - 2f).coerceAtLeast(10f), null, false
+                                )
+                            }
                         ) {
-                            IconButton(
-                                onClick = {
-                                    bankSpanSnapshot()
-                                    onApplySpan?.invoke(s, e, null, null, (effFontSize - 2f).coerceAtLeast(10f), null, false)
-                                },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Default.Remove, contentDescription = "Kecilkan")
-                            }
+                            Icon(
+                                imageVector = Icons.Default.Remove,
+                                contentDescription = stringResource(R.string.editor_text_size_smaller),
+                                modifier = Modifier.size(Dimens.iconSmall)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
+                                .widthIn(min = Dimens.editorSheetSizeValueWidth),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
-                                text = "${effFontSize.toInt()}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.widthIn(min = 28.dp)
+                                text = effFontSize.toInt().toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                softWrap = false
                             )
-                            IconButton(
-                                onClick = {
-                                    bankSpanSnapshot()
-                                    onApplySpan?.invoke(s, e, null, null, (effFontSize + 2f).coerceAtMost(300f), null, false)
-                                },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = "Besarkan")
+                        }
+                        SheetSegment(
+                            onClick = {
+                                bankSpanSnapshot()
+                                onApplySpan?.invoke(
+                                    s, e, null, null,
+                                    (effFontSize + 2f).coerceAtMost(300f), null, false
+                                )
                             }
-                            Spacer(modifier = Modifier.width(4.dp))
-                            FilterChip(
-                                selected = effFontStyle == "Bold" || effFontStyle == "BoldItalic",
-                                onClick = {
-                                    bankSpanSnapshot()
-                                    val next = when (effFontStyle) {
-                                        "Bold" -> "Regular"
-                                        "BoldItalic" -> "Italic"
-                                        "Italic" -> "BoldItalic"
-                                        else -> "Bold"
-                                    }
-                                    onApplySpan?.invoke(s, e, null, next, null, null, false)
-                                },
-                                label = { Text("B", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)) }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = stringResource(R.string.editor_text_size_larger),
+                                modifier = Modifier.size(Dimens.iconSmall)
                             )
-                            FilterChip(
-                                selected = effFontStyle == "Italic" || effFontStyle == "BoldItalic",
-                                onClick = {
-                                    bankSpanSnapshot()
-                                    val next = when (effFontStyle) {
-                                        "Italic" -> "Regular"
-                                        "BoldItalic" -> "Bold"
-                                        "Bold" -> "BoldItalic"
-                                        else -> "Italic"
-                                    }
-                                    onApplySpan?.invoke(s, e, null, next, null, null, false)
-                                },
-                                label = { Text("I", style = MaterialTheme.typography.labelLarge.copy(fontStyle = FontStyle.Italic)) }
+                        }
+                    }
+                    SheetSegmentedGroup {
+                        SheetSegment(
+                            isSelected = effFontStyle == "Bold" || effFontStyle == "BoldItalic",
+                            description = stringResource(R.string.editor_text_bold_desc),
+                            onClick = {
+                                bankSpanSnapshot()
+                                val next = when (effFontStyle) {
+                                    "Bold" -> "Regular"
+                                    "BoldItalic" -> "Italic"
+                                    "Italic" -> "BoldItalic"
+                                    else -> "Bold"
+                                }
+                                onApplySpan?.invoke(s, e, null, next, null, null, false)
+                            }
+                        ) {
+                            Text(
+                                text = stringResource(R.string.editor_text_bold),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        SheetSegment(
+                            isSelected = effFontStyle == "Italic" || effFontStyle == "BoldItalic",
+                            description = stringResource(R.string.editor_text_italic_desc),
+                            onClick = {
+                                bankSpanSnapshot()
+                                val next = when (effFontStyle) {
+                                    "Italic" -> "Regular"
+                                    "BoldItalic" -> "Bold"
+                                    "Bold" -> "BoldItalic"
+                                    else -> "Italic"
+                                }
+                                onApplySpan?.invoke(s, e, null, next, null, null, false)
+                            }
+                        ) {
+                            Text(
+                                text = stringResource(R.string.editor_text_italic),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontStyle = FontStyle.Italic
+                                ),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
                 }
-            }
-            }
-
-            SectionCard(title = "Layout") {
-            OptionCycler(
-                label = "Alignment",
-                options = listOf(
-                    com.mochits.app.model.TextAlignment.LEFT,
-                    com.mochits.app.model.TextAlignment.CENTER,
-                    com.mochits.app.model.TextAlignment.RIGHT
-                ),
-                selected = currentStyle.alignment,
-                onSelect = { onUpdateStyle(currentStyle.copy(alignment = it), true) },
-                labelOf = {
-                    when (it) {
-                        com.mochits.app.model.TextAlignment.LEFT -> "Rata Kiri"
-                        com.mochits.app.model.TextAlignment.CENTER -> "Rata Tengah"
-                        com.mochits.app.model.TextAlignment.RIGHT -> "Rata Kanan"
-                    }
-                },
-                iconOf = {
-                    Icon(
-                        when (it) {
-                            com.mochits.app.model.TextAlignment.LEFT -> Icons.AutoMirrored.Filled.FormatAlignLeft
-                            com.mochits.app.model.TextAlignment.CENTER -> Icons.Default.FormatAlignCenter
-                            com.mochits.app.model.TextAlignment.RIGHT -> Icons.AutoMirrored.Filled.FormatAlignRight
-                        },
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            )
-
-            if (selectedLayer != null) {
-                OptionCycler(
-                    label = "Shape",
-                    options = listOf(
-                        com.mochits.app.model.TextContainerShape.BOX,
-                        com.mochits.app.model.TextContainerShape.OVAL
-                    ),
-                    selected = selectedLayer.textContainerShape,
-                    onSelect = { onUpdateContainerShape?.invoke(it) },
-                    labelOf = {
-                        when (it) {
-                            com.mochits.app.model.TextContainerShape.BOX -> "Kotak"
-                            com.mochits.app.model.TextContainerShape.OVAL -> "Oval"
-                        }
-                    }
-                )
             } else {
-                // Belum ada teks terpilih: pilih bentuk untuk teks baru.
-                OptionCycler(
-                    label = "New Shape",
-                    options = listOf(
-                        com.mochits.app.model.TextContainerShape.BOX,
-                        com.mochits.app.model.TextContainerShape.OVAL
-                    ),
-                    selected = pendingShape,
-                    onSelect = { pendingShape = it },
-                    labelOf = {
-                        when (it) {
-                            com.mochits.app.model.TextContainerShape.BOX -> "Kotak"
-                            com.mochits.app.model.TextContainerShape.OVAL -> "Oval"
+                // Baris 2: rata kiri/tengah/kanan + bentuk Kotak/Oval.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SheetSegmentedGroup {
+                        SheetSegment(
+                            isSelected = currentStyle.alignment ==
+                                com.mochits.app.model.TextAlignment.LEFT,
+                            onClick = {
+                                onUpdateStyle(
+                                    currentStyle.copy(
+                                        alignment = com.mochits.app.model.TextAlignment.LEFT
+                                    ),
+                                    true
+                                )
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.FormatAlignLeft,
+                                contentDescription = stringResource(R.string.editor_text_align_left),
+                                modifier = Modifier.size(Dimens.iconMedium)
+                            )
+                        }
+                        SheetSegment(
+                            isSelected = currentStyle.alignment ==
+                                com.mochits.app.model.TextAlignment.CENTER,
+                            onClick = {
+                                onUpdateStyle(
+                                    currentStyle.copy(
+                                        alignment = com.mochits.app.model.TextAlignment.CENTER
+                                    ),
+                                    true
+                                )
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.FormatAlignCenter,
+                                contentDescription = stringResource(R.string.editor_text_align_center),
+                                modifier = Modifier.size(Dimens.iconMedium)
+                            )
+                        }
+                        SheetSegment(
+                            isSelected = currentStyle.alignment ==
+                                com.mochits.app.model.TextAlignment.RIGHT,
+                            onClick = {
+                                onUpdateStyle(
+                                    currentStyle.copy(
+                                        alignment = com.mochits.app.model.TextAlignment.RIGHT
+                                    ),
+                                    true
+                                )
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.FormatAlignRight,
+                                contentDescription = stringResource(R.string.editor_text_align_right),
+                                modifier = Modifier.size(Dimens.iconMedium)
+                            )
                         }
                     }
-                )
+                    val activeShape = selectedLayer?.textContainerShape ?: pendingShape
+                    SheetSegmentedGroup {
+                        SheetSegment(
+                            isSelected = activeShape ==
+                                com.mochits.app.model.TextContainerShape.BOX,
+                            onClick = {
+                                if (selectedLayer != null) {
+                                    onUpdateContainerShape?.invoke(
+                                        com.mochits.app.model.TextContainerShape.BOX
+                                    )
+                                } else {
+                                    pendingShape = com.mochits.app.model.TextContainerShape.BOX
+                                }
+                            }
+                        ) {
+                            Text(
+                                text = stringResource(R.string.editor_text_shape_box),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        SheetSegment(
+                            isSelected = activeShape ==
+                                com.mochits.app.model.TextContainerShape.OVAL,
+                            onClick = {
+                                if (selectedLayer != null) {
+                                    onUpdateContainerShape?.invoke(
+                                        com.mochits.app.model.TextContainerShape.OVAL
+                                    )
+                                } else {
+                                    pendingShape = com.mochits.app.model.TextContainerShape.OVAL
+                                }
+                            }
+                        ) {
+                            Text(
+                                text = stringResource(R.string.editor_text_shape_oval),
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
             }
-            }
+        }
 
-            SectionCard(title = "Case") {
-            if (selectedLayer != null && onCapitalizationTransform != null) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.horizontalScroll(rememberScrollState())
-                ) {
-                    Text("Case:", style = MaterialTheme.typography.labelLarge)
-                    FilterChip(
-                        selected = false,
-                        onClick = { onCapitalizationTransform("uppercase") },
-                        label = { Text("UPPERCASE") }
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { onCapitalizationTransform("lowercase") },
-                        label = { Text("lowercase") }
-                    )
-                    FilterChip(
-                        selected = false,
-                        onClick = { onCapitalizationTransform("titlecase") },
-                        label = { Text("Title Case") }
+        // Footer tetap: kasus AA | aa | Aa (kiri) + tombol utama (kanan).
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!editingWord && selectedLayer != null && onCapitalizationTransform != null) {
+                SheetSegmentedGroup {
+                    SheetSegment(
+                        description = stringResource(R.string.editor_text_case_upper_desc),
+                        onClick = { onCapitalizationTransform("uppercase") }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.editor_text_case_upper),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    SheetSegment(
+                        description = stringResource(R.string.editor_text_case_lower_desc),
+                        onClick = { onCapitalizationTransform("lowercase") }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.editor_text_case_lower),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    SheetSegment(
+                        description = stringResource(R.string.editor_text_case_title_desc),
+                        onClick = { onCapitalizationTransform("titlecase") }
+                    ) {
+                        Text(
+                            text = stringResource(R.string.editor_text_case_title),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            } else {
+                Spacer(modifier = Modifier)
+            }
+            SheetPrimaryButton(
+                text = primaryText,
+                enabled = primaryEnabled,
+                onClick = onPrimaryAction
+            )
+        }
+    }
+}
+
+/**
+ * Grup segmented: latar `colorScheme.background`, sudut 10dp; segmen aktif
+ * memakai `surfaceVariant` dan tinggi visual 44dp.
+ */
+@Composable
+private fun SheetSegmentedGroup(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    Surface(
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.background,
+        shape = RoundedCornerShape(Dimens.editorSheetControlCorner)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun SheetSegment(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isSelected: Boolean? = null,
+    description: String? = null,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
+            .semantics {
+                role = Role.Button
+                if (isSelected != null) selected = isSelected == true
+                if (description != null) contentDescription = description
+            },
+        shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
+        color = if (isSelected == true) {
+            MaterialTheme.colorScheme.surfaceVariant
+        } else {
+            MaterialTheme.colorScheme.background
+        },
+        contentColor = if (isSelected == true) {
+            MaterialTheme.colorScheme.onSurface
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    ) {
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
+                .padding(horizontal = Spacing.md),
+            contentAlignment = Alignment.Center,
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun SheetTextAction(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
+            .semantics { role = Role.Button },
+        shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.primary
+    ) {
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
+                .padding(horizontal = Spacing.md),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetColorDot(
+    color: Int,
+    isSelected: Boolean,
+    description: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier
+            .size(Dimens.editorSheetActionSize)
+            .semantics {
+                role = Role.Button
+                contentDescription = description
+                selected = isSelected
+            },
+        shape = CircleShape,
+        color = Color.Transparent
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(Dimens.editorSheetColorDot)
+                    .background(color = Color(color), shape = CircleShape)
+                    .border(
+                        width = if (isSelected) {
+                            Dimens.swatchSelectedBorder
+                        } else {
+                            Dimens.swatchBorder
+                        },
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outline
+                        },
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isSelected) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = stringResource(R.string.editor_text_color_selected),
+                        tint = if (ColorUtils.isLightColor(color)) Color.Black else Color.White,
+                        modifier = Modifier.size(Dimens.iconSmall)
                     )
                 }
             }
-            }
+        }
+    }
+}
+
+@Composable
+private fun SheetCircleIconButton(
+    icon: ImageVector,
+    description: String,
+    containerColor: Color,
+    contentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier
+            .size(Dimens.editorSheetActionSize)
+            .semantics { role = Role.Button },
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                modifier = Modifier.size(Dimens.iconMedium)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SheetPrimaryButton(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
+            .semantics { role = Role.Button },
+        shape = RoundedCornerShape(Dimens.editorSheetControlCorner),
+        color = if (enabled) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        contentColor = if (enabled) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    ) {
+        Row(
+            modifier = Modifier
+                .defaultMinSize(minHeight = Dimens.editorSheetActionSize)
+                .padding(horizontal = Spacing.lg),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }

@@ -47,7 +47,7 @@ object Dimens {
     val editorPanelHandleWidth = 36.dp
     val editorPanelHandleHeight = 4.dp
     val editorPanelHeaderIcon = 22.dp
-    // Editor wrap-content sheet (Erase panel)
+    // Editor wrap-content sheet (Erase/Text panel)
     val editorSheetCorner = 16.dp
     val editorSheetHandleTouchHeight = 28.dp
     val editorSheetToolHeight = 56.dp
@@ -55,4 +55,6 @@ object Dimens {
     val editorSheetActionSize = 44.dp
     val editorSheetColorSwatch = 18.dp
     val editorSheetProgressHeight = 4.dp
+    val editorSheetColorDot = 28.dp
+    val editorSheetSizeValueWidth = 28.dp
 }

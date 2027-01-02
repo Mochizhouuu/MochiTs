@@ -52,19 +52,12 @@ fun ColorPickerRow(
 ) {
     var expanded by remember { mutableStateOf(false) }
     var wasExpanded by remember { mutableStateOf(false) }
-    var hsv by remember { mutableStateOf(ColorUtils.colorToHsv(selectedColor)) }
-    var alpha by remember { mutableFloatStateOf(AndroidColor.alpha(selectedColor) / 255f) }
-    var hexInput by remember { mutableStateOf("") }
-    var isHexError by remember { mutableStateOf(false) }
 
     // Sinkron dari warna terpilih HANYA saat panel dibuka; update live dari
-    // parent tidak boleh me-reset drag yang sedang berjalan.
+    // parent tidak boleh me-reset drag yang sedang berjalan. Panel kustom
+    // sendiri di-mount ulang tiap kali dibuka sehingga state-nya ikut segar.
     LaunchedEffect(expanded) {
         if (expanded) {
-            hsv = ColorUtils.colorToHsv(selectedColor)
-            alpha = AndroidColor.alpha(selectedColor) / 255f
-            hexInput = ColorUtils.colorToHex(selectedColor, includeAlpha = true)
-            isHexError = false
             wasExpanded = true
             onPickStart()
         } else if (wasExpanded) {
@@ -74,20 +67,6 @@ fun ColorPickerRow(
     }
 
     val livePick = onCustomColorChange ?: onColorSelected
-    fun emitLive() {
-        isHexError = false
-        livePick(ColorUtils.hsvToColor(hsv[0], hsv[1], hsv[2], alpha))
-    }
-
-    val currentColor = remember(hsv, alpha) {
-        ColorUtils.hsvToColor(hsv[0], hsv[1], hsv[2], alpha)
-    }
-    LaunchedEffect(currentColor) {
-        val newHex = ColorUtils.colorToHex(currentColor, includeAlpha = alpha < 1f || hexInput.length > 7)
-        if (!isHexError && hexInput.uppercase() != newHex.uppercase()) {
-            hexInput = newHex
-        }
-    }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -167,216 +146,257 @@ fun ColorPickerRow(
         }
 
         AnimatedVisibility(visible = expanded) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            CustomColorPanel(
+                initialColor = selectedColor,
+                onColorChange = livePick,
+                onClose = { expanded = false }
+            )
+        }
+    }
+}
+
+
+/**
+ * Panel pemilih warna kustom inline (kotak SV + loupe, slider hue/alpha,
+ * input hex, dan tombol Selesai). Dipisah dari [ColorPickerRow] agar panel
+ * kata pada TextToolPanel bisa memakai baris preset yang lebih ringkas tanpa
+ * kehilangan fungsi pemilih kustom.
+ */
+@Composable
+fun CustomColorPanel(
+    initialColor: Int,
+    onColorChange: (Int) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var hsv by remember { mutableStateOf(ColorUtils.colorToHsv(initialColor)) }
+    var alpha by remember { mutableFloatStateOf(AndroidColor.alpha(initialColor) / 255f) }
+    var hexInput by remember { mutableStateOf(ColorUtils.colorToHex(initialColor, includeAlpha = true)) }
+    var isHexError by remember { mutableStateOf(false) }
+
+    fun emitLive() {
+        isHexError = false
+        onColorChange(ColorUtils.hsvToColor(hsv[0], hsv[1], hsv[2], alpha))
+    }
+
+    val currentColor = remember(hsv, alpha) {
+        ColorUtils.hsvToColor(hsv[0], hsv[1], hsv[2], alpha)
+    }
+    LaunchedEffect(currentColor) {
+        val newHex = ColorUtils.colorToHex(currentColor, includeAlpha = alpha < 1f || hexInput.length > 7)
+        if (!isHexError && hexInput.uppercase() != newHex.uppercase()) {
+            hexInput = newHex
+        }
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            // 1. Saturation-Value 2D Palette Box (+ loupe saat drag:
+            // jari menutupi titik sentuh, jadi area sekitar pointer
+            // ditampilkan diperbesar + crosshair di titik pas).
+            var svPicking by remember { mutableStateOf(false) }
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(170.dp)
+                    .background(Color.Black, RoundedCornerShape(8.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(8.dp))
             ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    // 1. Saturation-Value 2D Palette Box (+ loupe saat drag:
-                    // jari menutupi titik sentuh, jadi area sekitar pointer
-                    // ditampilkan diperbesar + crosshair di titik pas).
-                    var svPicking by remember { mutableStateOf(false) }
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(170.dp)
-                            .background(Color.Black, RoundedCornerShape(8.dp))
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                            .clip(RoundedCornerShape(8.dp))
-                    ) {
-                        val pureHueColor = remember(hsv[0]) {
-                            Color(ColorUtils.hsvToColor(hsv[0], 1f, 1f, 1f))
-                        }
-
-                        Canvas(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .pointerInput(hsv[0]) {
-                                    // Presisi: sentuh titik = pilih warna titik itu.
-                                    // Tanda "+" digambar melayang di atas (lihat bawah),
-                                    // jadi tidak perlu offset di perhitungan warna.
-                                    detectTapGestures { offset ->
-                                        val sat = (offset.x / size.width).coerceIn(0f, 1f)
-                                        val valVal = (1f - (offset.y / size.height)).coerceIn(0f, 1f)
-                                        hsv = floatArrayOf(hsv[0], sat, valVal)
-                                        emitLive()
-                                    }
-                                }
-                                .pointerInput(hsv[0]) {
-                                    detectDragGestures(
-                                        onDragStart = { svPicking = true },
-                                        onDragEnd = { svPicking = false },
-                                        onDragCancel = { svPicking = false }
-                                    ) { change, _ ->
-                                        change.consume()
-                                        val sat = (change.position.x / size.width).coerceIn(0f, 1f)
-                                        val valVal = (1f - (change.position.y / size.height)).coerceIn(0f, 1f)
-                                        hsv = floatArrayOf(hsv[0], sat, valVal)
-                                        emitLive()
-                                    }
-                                }
-                        ) {
-                            drawRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(Color.White, pureHueColor)
-                                )
-                            )
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(Color.Transparent, Color.Black)
-                                )
-                            )
-
-                            val selectorX = hsv[1] * size.width
-                            val selectorY = (1f - hsv[2]) * size.height
-                            // Crosshair penuh: titik pas tetap terlihat walau tertutup jari.
-                            drawLine(
-                                color = Color.White.copy(alpha = 0.55f),
-                                start = Offset(0f, selectorY),
-                                end = Offset(size.width, selectorY),
-                                strokeWidth = 1.dp.toPx()
-                            )
-                            drawLine(
-                                color = Color.White.copy(alpha = 0.55f),
-                                start = Offset(selectorX, 0f),
-                                end = Offset(selectorX, size.height),
-                                strokeWidth = 1.dp.toPx()
-                            )
-                            // Titik asli (di bawah jari): lingkaran kecil.
-                            drawCircle(
-                                color = Color.White,
-                                radius = 6.dp.toPx(),
-                                center = Offset(selectorX, selectorY),
-                                style = Stroke(width = 2.dp.toPx())
-                            )
-                            // Penanda "+" melayang di atas jari (tanpa garis
-                            // penghubung: garis penuh + titik sudah menandai
-                            // titik aslinya, garis ekstra hanya bikin salib).
-                            val markerLift = 80.dp.toPx()
-                            val marker = Offset(selectorX, (selectorY - markerLift).coerceAtLeast(0f))
-                            val arm = 12.dp.toPx()
-                            drawLine(
-                                color = Color.White,
-                                start = Offset(marker.x - arm, marker.y),
-                                end = Offset(marker.x + arm, marker.y),
-                                strokeWidth = 3.dp.toPx()
-                            )
-                            drawLine(
-                                color = Color.White,
-                                start = Offset(marker.x, marker.y - arm),
-                                end = Offset(marker.x, marker.y + arm),
-                                strokeWidth = 3.dp.toPx()
-                            )
-                            drawLine(
-                                color = Color.Black,
-                                start = Offset(marker.x - arm, marker.y),
-                                end = Offset(marker.x + arm, marker.y),
-                                strokeWidth = 1.dp.toPx()
-                            )
-                            drawLine(
-                                color = Color.Black,
-                                start = Offset(marker.x, marker.y - arm),
-                                end = Offset(marker.x, marker.y + arm),
-                                strokeWidth = 1.dp.toPx()
-                            )
-                        }
-
-                        // Loupe 4x melayang di atas, mengikuti sumbu X pointer.
-                        if (svPicking) {
-                            val loupeSize = 96.dp
-                            val loupeX = (maxWidth * hsv[1] - loupeSize / 2)
-                                .coerceIn(0.dp, maxWidth - loupeSize)
-                            SvLoupe(
-                                pickSat = hsv[1],
-                                pickVal = hsv[2],
-                                hue = hsv[0],
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .offset(x = loupeX, y = 8.dp)
-                            )
-                        }
-                    }
-
-                    // 2. Hue Slider Bar
-                    SliderBar(
-                        label = "Hue: ${hsv[0].toInt()}°",
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Red, Color.Yellow, Color.Green,
-                                Color.Cyan, Color.Blue, Color.Magenta, Color.Red
-                            )
-                        ),
-                        handleFraction = hsv[0] / 360f,
-                        onFractionChange = {
-                            hsv = floatArrayOf(it * 360f, hsv[1], hsv[2])
-                            emitLive()
-                        },
-                        previewColor = remember(hsv[0]) {
-                            Color(ColorUtils.hsvToColor(hsv[0], 1f, 1f, 1f))
-                        }
-                    )
-
-                    // 3. Alpha / Transparansi Slider Bar
-                    val colorOpaque = remember(hsv) { Color(ColorUtils.hsvToColor(hsv[0], hsv[1], hsv[2], 1f)) }
-                    SliderBar(
-                        label = "Transparansi: ${(alpha * 100).toInt()}%",
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, colorOpaque)
-                        ),
-                        handleFraction = alpha,
-                        onFractionChange = {
-                            alpha = it
-                            emitLive()
-                        },
-                        previewColor = Color(currentColor)
-                    )
-
-                    // 4. Color Swatch Preview & Hex Input Row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CheckerSwatch(color = currentColor, size = 40.dp)
-
-                        OutlinedTextField(
-                            value = hexInput,
-                            onValueChange = { input ->
-                                hexInput = input
-                                val parsed = ColorUtils.parseHexColor(input)
-                                if (parsed != null) {
-                                    isHexError = false
-                                    hsv = ColorUtils.colorToHsv(parsed)
-                                    alpha = AndroidColor.alpha(parsed) / 255f
-                                    emitLive()
-                                } else {
-                                    isHexError = true
-                                }
-                            },
-                            label = { Text("Kode Hex") },
-                            placeholder = { Text("#RRGGBB") },
-                            supportingText = if (isHexError) {
-                                { Text("Format salah — contoh: #F53, #FF5722, #80FF5722") }
-                            } else null,
-                            isError = isHexError,
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-
-                    // 5. Selesai (tutup panel)
-                    FilledTonalButton(
-                        onClick = { expanded = false },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Selesai")
-                    }
+                val pureHueColor = remember(hsv[0]) {
+                    Color(ColorUtils.hsvToColor(hsv[0], 1f, 1f, 1f))
                 }
+
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(hsv[0]) {
+                            // Presisi: sentuh titik = pilih warna titik itu.
+                            // Tanda "+" digambar melayang di atas (lihat bawah),
+                            // jadi tidak perlu offset di perhitungan warna.
+                            detectTapGestures { offset ->
+                                val sat = (offset.x / size.width).coerceIn(0f, 1f)
+                                val valVal = (1f - (offset.y / size.height)).coerceIn(0f, 1f)
+                                hsv = floatArrayOf(hsv[0], sat, valVal)
+                                emitLive()
+                            }
+                        }
+                        .pointerInput(hsv[0]) {
+                            detectDragGestures(
+                                onDragStart = { svPicking = true },
+                                onDragEnd = { svPicking = false },
+                                onDragCancel = { svPicking = false }
+                            ) { change, _ ->
+                                change.consume()
+                                val sat = (change.position.x / size.width).coerceIn(0f, 1f)
+                                val valVal = (1f - (change.position.y / size.height)).coerceIn(0f, 1f)
+                                hsv = floatArrayOf(hsv[0], sat, valVal)
+                                emitLive()
+                            }
+                        }
+                ) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.White, pureHueColor)
+                        )
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black)
+                        )
+                    )
+
+                    val selectorX = hsv[1] * size.width
+                    val selectorY = (1f - hsv[2]) * size.height
+                    // Crosshair penuh: titik pas tetap terlihat walau tertutup jari.
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.55f),
+                        start = Offset(0f, selectorY),
+                        end = Offset(size.width, selectorY),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.55f),
+                        start = Offset(selectorX, 0f),
+                        end = Offset(selectorX, size.height),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                    // Titik asli (di bawah jari): lingkaran kecil.
+                    drawCircle(
+                        color = Color.White,
+                        radius = 6.dp.toPx(),
+                        center = Offset(selectorX, selectorY),
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                    // Penanda "+" melayang di atas jari (tanpa garis
+                    // penghubung: garis penuh + titik sudah menandai
+                    // titik aslinya, garis ekstra hanya bikin salib).
+                    val markerLift = 80.dp.toPx()
+                    val marker = Offset(selectorX, (selectorY - markerLift).coerceAtLeast(0f))
+                    val arm = 12.dp.toPx()
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(marker.x - arm, marker.y),
+                        end = Offset(marker.x + arm, marker.y),
+                        strokeWidth = 3.dp.toPx()
+                    )
+                    drawLine(
+                        color = Color.White,
+                        start = Offset(marker.x, marker.y - arm),
+                        end = Offset(marker.x, marker.y + arm),
+                        strokeWidth = 3.dp.toPx()
+                    )
+                    drawLine(
+                        color = Color.Black,
+                        start = Offset(marker.x - arm, marker.y),
+                        end = Offset(marker.x + arm, marker.y),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                    drawLine(
+                        color = Color.Black,
+                        start = Offset(marker.x, marker.y - arm),
+                        end = Offset(marker.x, marker.y + arm),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                }
+
+                // Loupe 4x melayang di atas, mengikuti sumbu X pointer.
+                if (svPicking) {
+                    val loupeSize = 96.dp
+                    val loupeX = (maxWidth * hsv[1] - loupeSize / 2)
+                        .coerceIn(0.dp, maxWidth - loupeSize)
+                    SvLoupe(
+                        pickSat = hsv[1],
+                        pickVal = hsv[2],
+                        hue = hsv[0],
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset(x = loupeX, y = 8.dp)
+                    )
+                }
+            }
+
+            // 2. Hue Slider Bar
+            SliderBar(
+                label = "Hue: ${hsv[0].toInt()}°",
+                brush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Red, Color.Yellow, Color.Green,
+                        Color.Cyan, Color.Blue, Color.Magenta, Color.Red
+                    )
+                ),
+                handleFraction = hsv[0] / 360f,
+                onFractionChange = {
+                    hsv = floatArrayOf(it * 360f, hsv[1], hsv[2])
+                    emitLive()
+                },
+                previewColor = remember(hsv[0]) {
+                    Color(ColorUtils.hsvToColor(hsv[0], 1f, 1f, 1f))
+                }
+            )
+
+            // 3. Alpha / Transparansi Slider Bar
+            val colorOpaque = remember(hsv) { Color(ColorUtils.hsvToColor(hsv[0], hsv[1], hsv[2], 1f)) }
+            SliderBar(
+                label = "Transparansi: ${(alpha * 100).toInt()}%",
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, colorOpaque)
+                ),
+                handleFraction = alpha,
+                onFractionChange = {
+                    alpha = it
+                    emitLive()
+                },
+                previewColor = Color(currentColor)
+            )
+
+            // 4. Color Swatch Preview & Hex Input Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                CheckerSwatch(color = currentColor, size = 40.dp)
+
+                OutlinedTextField(
+                    value = hexInput,
+                    onValueChange = { input ->
+                        hexInput = input
+                        val parsed = ColorUtils.parseHexColor(input)
+                        if (parsed != null) {
+                            isHexError = false
+                            hsv = ColorUtils.colorToHsv(parsed)
+                            alpha = AndroidColor.alpha(parsed) / 255f
+                            emitLive()
+                        } else {
+                            isHexError = true
+                        }
+                    },
+                    label = { Text("Kode Hex") },
+                    placeholder = { Text("#RRGGBB") },
+                    supportingText = if (isHexError) {
+                        { Text("Format salah — contoh: #F53, #FF5722, #80FF5722") }
+                    } else null,
+                    isError = isHexError,
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // 5. Selesai (tutup panel)
+            FilledTonalButton(
+                onClick = onClose,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Selesai")
             }
         }
     }

@@ -205,8 +205,8 @@
     <string name="editor_panel_erase_run">Hapus area</string>
     <string name="editor_panel_erase_idle">Pilih area dulu</string>
     <string name="editor_panel_erase_processing">Memproses...</string>
-    <string name="editor_panel_text_save">Simpan Perubahan</string>
-    <string name="editor_panel_text_add">Tambah Teks ke Kanvas</string>
+    <string name="editor_panel_text_save">Simpan</string>
+    <string name="editor_panel_text_add">Tambah</string>
     <!-- Editor: Erase sheet -->
     <string name="editor_erase_tool_brush">Kuas</string>
     <string name="editor_erase_tool_eraser">Penghapus</string>
@@ -222,4 +222,31 @@
     <string name="editor_erase_model_telea">Telea</string>
     <string name="editor_erase_model_lama">LaMa AI</string>
     <string name="editor_erase_lama_downloading">Mengunduh LaMa %1$d%%</string>
+    <!-- Editor: Text sheet -->
+    <string name="editor_text_placeholder">Ketik dialog di sini...</string>
+    <string name="editor_text_align_left">Rata kiri</string>
+    <string name="editor_text_align_center">Rata tengah</string>
+    <string name="editor_text_align_right">Rata kanan</string>
+    <string name="editor_text_shape_box">Kotak</string>
+    <string name="editor_text_shape_oval">Oval</string>
+    <string name="editor_text_case_upper">AA</string>
+    <string name="editor_text_case_lower">aa</string>
+    <string name="editor_text_case_title">Aa</string>
+    <string name="editor_text_case_upper_desc">Huruf besar semua</string>
+    <string name="editor_text_case_lower_desc">Huruf kecil semua</string>
+    <string name="editor_text_case_title_desc">Huruf kapital di awal kata</string>
+    <string name="editor_text_word_style">Gaya kata “%1$s”</string>
+    <string name="editor_text_reset">Reset</string>
+    <string name="editor_text_eyedropper">Ambil warna dari kanvas</string>
+    <string name="editor_text_custom_color">Warna kustom</string>
+    <string name="editor_text_color_selected">Warna terpilih</string>
+    <string name="editor_text_color_preset">Warna %1$s</string>
+    <string name="editor_text_font_picker">Pilih font</string>
+    <string name="editor_text_font_selected">Font terpilih</string>
+    <string name="editor_text_size_smaller">Kecilkan ukuran huruf</string>
+    <string name="editor_text_size_larger">Besarkan ukuran huruf</string>
+    <string name="editor_text_bold">B</string>
+    <string name="editor_text_italic">I</string>
+    <string name="editor_text_bold_desc">Tebal</string>
+    <string name="editor_text_italic_desc">Miring</string>
 </resources>
